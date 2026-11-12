@@ -24,6 +24,7 @@ import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
 import { ensureSystemAccounts } from '../ledger/chart';
 import { allocate, leaveBalances, monthBounds, payslip, taxYearFor, workingDays } from './calc';
+import { certificate, emp501, eti, etiLedger, reconciliationMonths, SOURCE_CODES } from './year-end';
 
 const E = schema.employees;
 const EP = schema.employeePrivate;
@@ -99,6 +100,7 @@ const SettingsBody = z.object({
   monthlyHours: z.string().regex(/^\d{3}(\.\d)?$/),
   payeReference: z.string().regex(/^7\d{9}$/, 'a PAYE reference is 10 digits starting with 7').nullable(),
   uifReference: z.string().trim().max(20).nullable(),
+  etiEligible: z.boolean(),
 }).partial();
 
 /** Pay, personal details and pay runs: finance and leadership only. */
@@ -393,7 +395,7 @@ export class PayrollController {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [s] = await tx.select().from(S);
       const tables = await tx.select({ taxYear: schema.taxTables.taxYear, startsOn: schema.taxTables.startsOn, endsOn: schema.taxTables.endsOn, source: schema.taxTables.source }).from(schema.taxTables).orderBy(desc(schema.taxTables.startsOn));
-      return { sdlLiable: s?.sdlLiable ?? true, monthlyHours: s?.monthlyHours ?? '195.0', payeReference: s?.payeReference ?? null, uifReference: s?.uifReference ?? null, taxTables: tables };
+      return { sdlLiable: s?.sdlLiable ?? true, monthlyHours: s?.monthlyHours ?? '195.0', payeReference: s?.payeReference ?? null, uifReference: s?.uifReference ?? null, etiEligible: s?.etiEligible ?? false, taxTables: tables };
     });
   }
 
@@ -549,18 +551,116 @@ export class PayrollController {
       const [s] = await tx.select().from(S);
       const [y, m] = run.period.split('-').map(Number) as [number, number];
       const due = new Date(Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 7)).toISOString().slice(0, 10);
+      // ETI reduces PAYE; what PAYE cannot absorb carries forward within the tax year.
+      const year = await tx.select().from(PR).where(and(eq(PR.taxYear, run.taxYear), lte(PR.period, run.period)));
+      const ledger = etiLedger(year.filter((r) => r.status === 'finalised' || r.id === run.id).map((r) => ({ period: r.period, paye: r.payeTotal, eti: r.etiTotal })));
+      const mine = ledger.find((l) => l.period === run.period)!;
       return {
         period: run.period,
         payeReference: s?.payeReference ?? null,
         paye: run.payeTotal,
         uif: run.uifTotal,
         sdl: run.sdlTotal,
-        eti: '0.00',
-        total: new Decimal(run.payeTotal).plus(run.uifTotal).plus(run.sdlTotal).toFixed(2),
+        eti: mine.used,
+        etiEarned: mine.earned,
+        etiCarriedForward: mine.carriedForward,
+        total: new Decimal(run.payeTotal).minus(mine.used).plus(run.uifTotal).plus(run.sdlTotal).toFixed(2),
         dueOn: due,
-        note: 'Employment Tax Incentive is not calculated by ConstructOS. Claim it in e@syFile if you qualify.',
+        note: s?.etiEligible
+          ? 'ETI is worked out on each payslip with the SARS amounts in force since 1 April 2025 and set off against PAYE; any excess carries forward within the tax year.'
+          : 'This employer has not opted in to the Employment Tax Incentive (Payroll settings).',
       };
     });
+  }
+
+  // ================================================================ tax year-end
+
+  /**
+   * EMP501 working paper for a tax year: each month's EMP201 (finalised pay runs,
+   * ETI applied) against payments to SARS and the employees' certificates.
+   * Interim covers March to August; annual covers the whole year.
+   */
+  @Get('year-end')
+  @Roles(...PAYROLL)
+  yearEnd(@CurrentUser() p: Principal, @Query('taxYear') taxYearParam?: string, @Query('kind') kindParam?: string) {
+    const taxYear = taxYearParam ?? taxYearFor(today());
+    if (!/^\d{4}\/\d{2}$/.test(taxYear)) throw new BadRequestException('Tax year as 2026/27');
+    const kind = kindParam === 'interim' ? 'interim' : 'annual';
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const data = await this.yearData(tx, taxYear, kind);
+      const { certificates: certificateTotals, ...recon } = data.recon;
+      return {
+        taxYear,
+        kind,
+        startsOn: data.startsOn,
+        endsOn: data.endsOn,
+        etiEligible: data.settings?.etiEligible ?? false,
+        ...recon,
+        certificateTotals,
+        certificates: data.certificates.map(({ codes: _c, employee: _e, ...c }) => c),
+      };
+    });
+  }
+
+  /** One employee's IRP5 or IT3(a), with their ID and tax numbers (the view is recorded). */
+  @Get('year-end/certificates/:employeeId')
+  @Roles(...PAYROLL)
+  yearEndCertificate(@CurrentUser() p: Principal, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Query('taxYear') taxYearParam?: string) {
+    const taxYear = taxYearParam ?? taxYearFor(today());
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const data = await this.yearData(tx, taxYear, 'annual');
+      const cert = data.certificates.find((c) => c.employeeId === employeeId);
+      if (!cert) throw new NotFoundException('No finalised pay for this employee in that tax year');
+      const [priv] = await tx.select({ idNumber: EP.idNumber, passportNo: EP.passportNo, taxNumber: EP.taxNumber, dateOfBirth: EP.dateOfBirth }).from(EP).where(eq(EP.employeeId, employeeId));
+      await this.audit(tx, p, 'employee.certificate_viewed', employeeId, { employeeNo: cert.employeeNo, taxYear, type: cert.type });
+      return {
+        ...cert,
+        taxYear,
+        certificateNo: `${taxYear.replace('/', '')}-${cert.employeeNo}`,
+        employer: { payeReference: data.settings?.payeReference ?? null, uifReference: data.settings?.uifReference ?? null },
+        employee: { ...cert.employee, ...priv },
+        sourceCodes: SOURCE_CODES,
+      };
+    });
+  }
+
+  private async yearData(tx: Tx, taxYear: string, kind: 'interim' | 'annual') {
+    const start = Number(taxYear.slice(0, 4));
+    const startsOn = `${start}-03-01`;
+    const endsOn = new Date(Date.UTC(start + 1, 2, 0)).toISOString().slice(0, 10);
+    const months = reconciliationMonths(taxYear, kind);
+    const [settingsRows, runs, slips, payments] = await Promise.all([
+      tx.select().from(S),
+      tx.select().from(PR).where(eq(PR.taxYear, taxYear)),
+      tx
+        .select({ s: PS, period: PR.period, status: PR.status, employeeNo: E.employeeNo, firstName: E.firstName, lastName: E.lastName, startDate: E.startDate, endDate: E.endDate })
+        .from(PS)
+        .innerJoin(PR, eq(PR.id, PS.payRunId))
+        .innerJoin(E, eq(E.id, PS.employeeId))
+        .where(and(eq(PR.taxYear, taxYear), eq(PR.status, 'finalised'), inArray(PR.period, months))),
+      // Payments to SARS: debits to PAYE, UIF and SDL payable. A payment made in a month settles the month before.
+      tx
+        .select({ month: sql<string>`to_char(${schema.journals.entryDate} - interval '1 month', 'YYYY-MM')`, amount: sql<string>`sum(${schema.journalLines.debit})::text` })
+        .from(schema.journalLines)
+        .innerJoin(schema.journals, eq(schema.journals.id, schema.journalLines.journalId))
+        .innerJoin(schema.accounts, eq(schema.accounts.id, schema.journalLines.accountId))
+        .where(and(eq(schema.accounts.systemKey, 'payroll_liabilities'), sql`${schema.journalLines.debit} > 0`))
+        .groupBy(sql`to_char(${schema.journals.entryDate} - interval '1 month', 'YYYY-MM')`),
+    ]);
+    const byEmployee = new Map<string, typeof slips>();
+    for (const r of slips) byEmployee.set(r.s.employeeId, [...(byEmployee.get(r.s.employeeId) ?? []), r]);
+    const certificates = [...byEmployee].map(([employeeId, rows]) => {
+      const first = rows[0]!;
+      const cert = certificate(
+        rows.map((r) => ({ period: r.period, earnings: r.s.earnings, gross: r.s.gross, paye: r.s.paye, uifEmployee: r.s.uifEmployee, uifEmployer: r.s.uifEmployer, sdl: r.s.sdl })),
+        { startDate: first.startDate, endDate: first.endDate },
+        { startsOn, endsOn },
+      );
+      return { employeeId, employeeNo: first.employeeNo, name: `${first.firstName} ${first.lastName}`, employee: { employeeNo: first.employeeNo, firstName: first.firstName, lastName: first.lastName }, eti: rows.reduce((a, r) => a.plus(r.s.eti), new Decimal(0)).toFixed(2), ...cert };
+    }).sort((a, b) => a.employeeNo.localeCompare(b.employeeNo));
+    const paid = Object.fromEntries(payments.filter((x) => months.includes(x.month)).map((x) => [x.month, x.amount]));
+    const recon = emp501(months, runs.map((r) => ({ period: r.period, status: r.status, paye: r.payeTotal, uif: r.uifTotal, sdl: r.sdlTotal, eti: r.etiTotal })), paid, certificates);
+    return { startsOn, endsOn, settings: settingsRows[0], certificates, recon };
   }
 
   // ================================================================ helpers
@@ -633,7 +733,7 @@ export class PayrollController {
       tx.select().from(schema.taxTables).where(eq(schema.taxTables.taxYear, run.taxYear)),
       tx.select().from(S),
       tx
-        .select({ e: E, dob: EP.dateOfBirth })
+        .select({ e: E, dob: EP.dateOfBirth, idNumber: EP.idNumber })
         .from(E)
         .innerJoin(EP, eq(EP.employeeId, E.id))
         .where(and(lte(E.startDate, to), or(eq(E.status, 'active'), gte(E.endDate, from)))),
@@ -641,8 +741,8 @@ export class PayrollController {
       tx.select().from(L).where(and(eq(L.kind, 'unpaid'), eq(L.status, 'approved'), lte(L.startsOn, to), gte(L.endsOn, from))),
     ]);
     await tx.delete(PS).where(eq(PS.payRunId, runId));
-    const totals = { gross: new Decimal(0), paye: new Decimal(0), uif: new Decimal(0), sdl: new Decimal(0), net: new Decimal(0) };
-    for (const { e, dob } of staff) {
+    const totals = { gross: new Decimal(0), paye: new Decimal(0), uif: new Decimal(0), sdl: new Decimal(0), net: new Decimal(0), eti: new Decimal(0) };
+    for (const { e, dob, idNumber } of staff) {
       const mine = time.filter((t) => t.employeeId === e.id);
       const sum = (k: 'normalHours' | 'overtimeHours' | 'sundayHours') => mine.reduce((a, t) => a.plus(t[k]), new Decimal(0)).toFixed(2);
       // Unpaid leave days that fall inside this month.
@@ -661,7 +761,11 @@ export class PayrollController {
       });
       // An hourly worker with no approved time this month gets no payslip.
       if (e.payBasis === 'hourly' && !new Decimal(fig.gross).greaterThan(0)) continue;
-      await tx.insert(PS).values({ ...fig, tenantId: p.tenantId, payRunId: runId, employeeId: e.id });
+      const incentive = settings?.etiEligible
+        ? eti({ dateOfBirth: dob, startDate: e.startDate, idNumber, period: run.period, remuneration: fig.gross, hours: e.payBasis === 'hourly' ? fig.hoursWorked : null }).amount
+        : '0.00';
+      await tx.insert(PS).values({ ...fig, eti: incentive, tenantId: p.tenantId, payRunId: runId, employeeId: e.id });
+      totals.eti = totals.eti.plus(incentive);
       totals.gross = totals.gross.plus(fig.gross);
       totals.paye = totals.paye.plus(fig.paye);
       totals.uif = totals.uif.plus(fig.uifEmployee).plus(fig.uifEmployer);
@@ -670,7 +774,7 @@ export class PayrollController {
     }
     await tx
       .update(PR)
-      .set({ grossTotal: totals.gross.toFixed(2), payeTotal: totals.paye.toFixed(2), uifTotal: totals.uif.toFixed(2), sdlTotal: totals.sdl.toFixed(2), netTotal: totals.net.toFixed(2) })
+      .set({ grossTotal: totals.gross.toFixed(2), payeTotal: totals.paye.toFixed(2), uifTotal: totals.uif.toFixed(2), sdlTotal: totals.sdl.toFixed(2), netTotal: totals.net.toFixed(2), etiTotal: totals.eti.toFixed(2) })
       .where(eq(PR.id, runId));
   }
 }

@@ -89,7 +89,8 @@ function check(label, cond, detail = '') {
   await call('pm', 'POST', `/payroll/leave/${lv.id}/decide`, { decision: 'approved' });
 
   // ---- pay run
-  await call('finance', 'POST', '/payroll/pay-runs', { period: '2026-11', payDate: '2026-11-25' }, 400);
+  // A tax year whose SARS tables are not loaded is refused (2027/28 is not published yet).
+  await call('finance', 'POST', '/payroll/pay-runs', { period: '2027-03', payDate: '2027-03-25' }, 400);
   let runRes = await call('finance', 'POST', '/payroll/pay-runs', { period: '2025-11', payDate: '2025-11-25' });
   const s1 = runRes.payslips.find((s) => s.employeeId === salaried.id);
   const s2 = runRes.payslips.find((s) => s.employeeId === hourly.id);

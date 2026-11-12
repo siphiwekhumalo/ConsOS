@@ -1035,6 +1035,7 @@ export const taxTables = pgTable('tax_tables', {
 export const payrollSettings = pgTable('payroll_settings', {
   tenantId: uuid('tenant_id').primaryKey(),
   sdlLiable: boolean('sdl_liable').notNull().default(true),
+  etiEligible: boolean('eti_eligible').notNull().default(false),
   monthlyHours: numeric('monthly_hours', { precision: 5, scale: 1 }).notNull().default('195'),
   payeReference: text('paye_reference'),
   uifReference: text('uif_reference'),
@@ -1095,6 +1096,7 @@ export const payRuns = pgTable('pay_runs', {
   uifTotal: numeric('uif_total', { precision: 18, scale: 2 }).notNull().default('0'),
   sdlTotal: numeric('sdl_total', { precision: 18, scale: 2 }).notNull().default('0'),
   netTotal: numeric('net_total', { precision: 18, scale: 2 }).notNull().default('0'),
+  etiTotal: numeric('eti_total', { precision: 18, scale: 2 }).notNull().default('0'),
   journalId: uuid('journal_id'),
   finalisedAt: timestamp('finalised_at', { withTimezone: true }),
   finalisedBy: uuid('finalised_by'),
@@ -1150,6 +1152,7 @@ export const payslips = pgTable('payslips', {
   uifEmployer: numeric('uif_employer', { precision: 12, scale: 2 }).notNull(),
   sdl: numeric('sdl', { precision: 12, scale: 2 }).notNull(),
   employerCost: numeric('employer_cost', { precision: 12, scale: 2 }).notNull(),
+  eti: numeric('eti', { precision: 12, scale: 2 }).notNull().default('0'),
   hoursWorked: numeric('hours_worked', { precision: 8, scale: 2 }).notNull().default('0'),
 });
 
