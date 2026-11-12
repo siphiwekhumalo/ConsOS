@@ -42,4 +42,10 @@ export type {
   PayslipEarning,
   Opportunity,
   OpportunityStage,
+  PmTask,
+  PmTaskStatus,
+  PmPriority,
+  PmMilestone,
+  PmRisk,
+  PmChecklistItem,
 } from './schema';

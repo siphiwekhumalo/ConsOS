@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CornerDownLeft, FolderKanban, Search } from 'lucide-react';
 import { api, type Project } from '../../api';
-import type { NavGroup } from '../../modules';
+import { sectionPath, type NavGroup } from '../../modules';
 import { cx } from '../ui';
 
 interface Entry {
@@ -32,9 +32,10 @@ export function CommandPalette({ open, onClose, groups }: { open: boolean; onClo
   const entries = useMemo<Entry[]>(() => {
     const pages = groups.flatMap((g) =>
       g.items.flatMap((i) => [
-        { id: i.path, label: i.label, hint: i.description, icon: i.icon, to: i.path, section: 'Go to' },
+        // A module that only groups pages living elsewhere (Administration) has no page of its own.
+        ...(i.sections?.length && i.sections.every((s) => s.path) ? [] : [{ id: i.path, label: i.label, hint: i.description, icon: i.icon, to: i.path, section: 'Go to' }]),
         // Each module page: "Finance & CVR › Payables".
-        ...(i.sections ?? []).filter((s) => s.id).map((s) => ({ id: `${i.path}/${s.id}`, label: `${i.label} › ${s.label}`, hint: i.label, icon: s.icon, to: `${i.path}/${s.id}`, section: 'Go to' })),
+        ...(i.sections ?? []).filter((s) => s.id).map((s) => ({ id: sectionPath(i, s), label: `${i.label} › ${s.label}`, hint: i.label, icon: s.icon, to: sectionPath(i, s), section: 'Go to' })),
       ]),
     );
     const projs = projects.map((p) => ({

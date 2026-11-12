@@ -38,7 +38,8 @@ Never run this against production: it creates a real organisation with users.
 | --- | --- |
 | Users | Owner, finance, two project managers, a site foreman and a viewer |
 | CRM & tenders | 5 clients with contacts, 3 won tenders, open pipeline at several stages, activities and follow-ups |
-| Estimating | 3 estimates priced and baseline-locked, one with an accepted variance |
+| Project management | Milestones per project (two signed off, one late, several at risk), about 30 tasks across the Kanban board with assignees, estimates, checklists, dependencies and comments, a risk and issue register, and meetings whose actions became tasks |
+| Estimates & baselines | 3 estimates priced and baseline-locked, one with an accepted variance |
 | Project controls | Cost codes from each baseline, variations, valuations (some certified), CVR with realistic margins |
 | Procurement | 7 suppliers with B-BBEE levels (one expired), POs within and above PM limits, an RFQ awarded to a non-cheapest quote with a reason, a subcontract with payment certificates and retention |
 | Stores | Central yard and site stores, stock bought on POs and received into stores, transfers, issues to projects, returns, a stocktake with a shortage, items below reorder level |

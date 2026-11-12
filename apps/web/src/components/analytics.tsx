@@ -23,6 +23,7 @@ const SEVERITY = {
 } as const;
 
 const MODULE_LABEL: Record<string, string> = {
+  pm: 'Project management',
   projects: 'Projects',
   finance: 'Finance',
   procurement: 'Procurement',

@@ -203,6 +203,7 @@ export class AnalyticsController {
       if (can('mod_hse', ['owner', 'admin', 'project_manager', 'finance', 'site_foreman', 'viewer'])) out.push(...(await this.hseAlerts(tx, t)));
       if (can('mod_payroll', WORKFORCE)) out.push(...(await this.workforceAlerts(tx, t, p.role)));
       if (can('mod_crm', COMMERCIAL)) out.push(...(await this.crmAlerts(tx, t)));
+      if (can('mod_commercial', [...COMMERCIAL, 'site_foreman'])) out.push(...(await this.pmAlerts(tx, t, p)));
       const ranked = rankAlerts(out).map((a) => ({ ...a, link: SECTION_LINK[a.id.startsWith('payroll.checks.') ? 'payroll.checks' : a.id] ?? a.link }));
       return { asAt: t, counts: { critical: ranked.filter((a) => a.severity === 'critical').length, warning: ranked.filter((a) => a.severity === 'warning').length, info: ranked.filter((a) => a.severity === 'info').length }, alerts: ranked };
     });
@@ -510,6 +511,31 @@ export class AnalyticsController {
         link: '/crm',
       },
       { id: 'crm.follow_ups', module: 'crm', severity: 'info', title: `${plural(n, 'client follow-up')} overdue`, detail: 'Promised call-backs and next steps that have slipped.', count: n, link: '/crm' },
+    ];
+  }
+
+  /** Project management: overdue work (everyone's for managers, your own otherwise), milestones and risks. */
+  private async pmAlerts(tx: Tx, t: string, p: Principal): Promise<Alert[]> {
+    const T = schema.pmTasks;
+    const M = schema.pmMilestones;
+    const R = schema.pmRisks;
+    const manager = APPROVERS.includes(p.role);
+    const [overdue, lateMs, high, reviews] = await Promise.all([
+      tx
+        .select({ no: T.taskNo, title: T.title })
+        .from(T)
+        .where(and(sql`${T.status} <> 'done'`, lt(T.dueOn, t), manager ? undefined : eq(T.assigneeId, p.userId)))
+        .orderBy(asc(T.dueOn)),
+      manager ? tx.select({ name: M.name }).from(M).where(and(isNull(M.completedOn), lt(M.dueOn, t))) : Promise.resolve([]),
+      tx.select({ no: R.riskNo, title: R.title, score: R.score }).from(R).where(and(sql`${R.status} <> 'closed'`, gte(R.score, 15))).orderBy(desc(R.score)),
+      tx.select({ no: R.riskNo }).from(R).where(and(sql`${R.status} <> 'closed'`, lte(R.reviewOn, t), manager ? undefined : eq(R.ownerId, p.userId))),
+    ]);
+    const ref = (n: number) => `PT-${String(n).padStart(4, '0')}`;
+    return [
+      { id: 'pm.overdue', module: 'pm', severity: 'warning', title: `${plural(overdue.length, manager ? 'task' : 'of your tasks', manager ? 'tasks' : 'of your tasks')} overdue`, detail: overdue.slice(0, 3).map((o) => `${ref(o.no)} ${o.title}`).join(' · '), count: overdue.length, link: '/pm/tasks' },
+      { id: 'pm.milestones_late', module: 'pm', severity: 'critical', title: `${plural(lateMs.length, 'milestone')} past due and not signed off`, detail: lateMs.slice(0, 3).map((m) => m.name).join(' · '), count: lateMs.length, link: '/pm/milestones' },
+      { id: 'pm.high_risks', module: 'pm', severity: 'warning', title: `${plural(high.length, 'high risk')} open (score 15 or more)`, detail: high.slice(0, 3).map((r) => `R-${String(r.no).padStart(3, '0')} ${r.title} (${r.score})`).join(' · '), count: high.length, link: '/pm/risks' },
+      { id: 'pm.reviews', module: 'pm', severity: 'info', title: `${plural(reviews.length, 'risk review')} due`, detail: 'Reassess likelihood and impact, and update the mitigation.', count: reviews.length, link: '/pm/risks' },
     ];
   }
 
