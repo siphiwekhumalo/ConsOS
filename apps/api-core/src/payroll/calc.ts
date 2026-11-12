@@ -7,8 +7,9 @@ import type { PayslipEarning, TaxTable } from '@constructos/db';
  * PAYE: SARS's annualisation method for a regular monthly payroll. The month's
  * taxable remuneration is annualised (× 12), taxed on the year's brackets less
  * age-based rebates, divided by 12, then reduced by the monthly medical scheme
- * fees tax credit. Not included (by design, see docs): ETI, retirement-fund
- * deductions, fringe benefits, irregular income (bonuses), directors.
+ * fees tax credit. ETI, certificates and the EMP501 are in year-end.ts. Not
+ * included (by design): retirement-fund deductions, fringe benefits, irregular
+ * income (bonuses), directors.
  */
 
 type D = InstanceType<typeof Decimal>;

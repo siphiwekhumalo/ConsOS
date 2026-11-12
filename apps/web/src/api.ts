@@ -1102,8 +1102,31 @@ export interface PayRun {
   payslips?: Payslip[];
 }
 
+export interface CertificateSummary { employeeId: string; employeeNo: string; name: string; type: 'IRP5' | 'IT3(a)'; reasonCode: string | null; periodFrom: string; periodTo: string; months: number; gross: string; paye: string; uif: string; sdl: string; eti: string }
+export interface YearEnd {
+  taxYear: string;
+  kind: 'interim' | 'annual';
+  startsOn: string;
+  endsOn: string;
+  etiEligible: boolean;
+  rows: { period: string; status: 'finalised' | 'draft' | 'none'; paye: string; uif: string; sdl: string; etiUsed: string; payable: string; paid: string; difference: string }[];
+  declared: { paye: string; uif: string; sdl: string; etiUsed: string; payable: string; paid: string };
+  certificateTotals: { paye: string; uif: string; sdl: string };
+  certificates: CertificateSummary[];
+  checks: { ok: boolean; message: string }[];
+  balanced: boolean;
+}
+export interface TaxCertificate extends CertificateSummary {
+  taxYear: string;
+  certificateNo: string;
+  codes: { code: string; description: string; amount: string }[];
+  employer: { payeReference: string | null; uifReference: string | null };
+  employee: { employeeNo: string; firstName: string; lastName: string; idNumber: string | null; passportNo: string | null; taxNumber: string | null; dateOfBirth: string };
+}
+
 export interface PayrollSettings {
   sdlLiable: boolean;
+  etiEligible: boolean;
   monthlyHours: string;
   payeReference: string | null;
   uifReference: string | null;
@@ -1629,7 +1652,9 @@ export const api = {
     createRun: (period: string, payDate: string) => post<PayRun>('/api/v1/payroll/pay-runs', { period, payDate }),
     recalculate: (id: string) => post<PayRun>(`/api/v1/payroll/pay-runs/${id}/recalculate`, {}),
     finalise: (id: string) => post<PayRun>(`/api/v1/payroll/pay-runs/${id}/finalise`, {}),
-    emp201: (id: string) => request<{ period: string; payeReference: string | null; paye: string; uif: string; sdl: string; eti: string; total: string; dueOn: string; note: string }>(`/api/v1/payroll/pay-runs/${id}/emp201`),
+    emp201: (id: string) => request<{ period: string; payeReference: string | null; paye: string; uif: string; sdl: string; eti: string; etiEarned: string; etiCarriedForward: string; total: string; dueOn: string; note: string }>(`/api/v1/payroll/pay-runs/${id}/emp201`),
+    yearEnd: (taxYear: string, kind: 'interim' | 'annual') => request<YearEnd>(`/api/v1/payroll/year-end${qs({ taxYear, kind })}`),
+    certificate: (employeeId: string, taxYear: string) => request<TaxCertificate>(`/api/v1/payroll/year-end/certificates/${employeeId}${qs({ taxYear })}`),
   },
 
   crm: {

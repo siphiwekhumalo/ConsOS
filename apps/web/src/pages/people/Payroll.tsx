@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, CalendarDays, Clock, FileText, LayoutDashboard, Lock, Plus, Settings, Trash2, Users, Wallet } from 'lucide-react';
+import { BadgeCheck, CalendarDays, Clock, FileCheck2, FileText, LayoutDashboard, Lock, Plus, Settings, Trash2, Users, Wallet } from 'lucide-react';
 import { api, type EmployeeDetail, type EmployeeInput, type EmployeeView, type LeaveRequest, type Me, type PayRun, type Project, type TimeEntry } from '../../api';
 import { useAsync } from '../../lib/useAsync';
 import { useSection } from '../../lib/section';
 import { date, plural, sentence, zar, zarCompact } from '../../lib/format';
 import { BarList, ChartCard } from '../../components/charts';
 import { ActionCentreCard } from '../../components/analytics';
+import { YearEnd } from './YearEnd';
 import { AmountInput, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Th, Tr, cx } from '../../components/ui';
 
-type Tab = 'employees' | 'time' | 'leave' | 'runs' | 'settings';
+type Tab = 'employees' | 'time' | 'leave' | 'runs' | 'year-end' | 'settings';
 const PAYROLL = ['owner', 'admin', 'finance'];
 const APPROVERS = ['owner', 'admin', 'project_manager'];
 const today = () => new Date().toISOString().slice(0, 10);
@@ -38,7 +39,7 @@ export function Payroll({ me }: { me: Me }) {
           { id: 'employees', label: 'Employees', icon: Users, count: active.length },
           { id: 'time', label: 'Timesheets', icon: Clock },
           { id: 'leave', label: 'Leave', icon: CalendarDays },
-          ...(payroll ? [{ id: 'runs' as Tab, label: 'Pay runs', icon: Wallet }] : []),
+          ...(payroll ? [{ id: 'runs' as Tab, label: 'Pay runs', icon: Wallet }, { id: 'year-end' as Tab, label: 'Tax year-end', icon: FileCheck2 }] : []),
           ...(role === 'owner' || role === 'admin' ? [{ id: 'settings' as Tab, label: 'Settings', icon: Settings }] : []),
         ]}
       />
@@ -48,6 +49,7 @@ export function Payroll({ me }: { me: Me }) {
       {tab === 'time' && <Timesheets me={me} employees={active} projects={projects.data ?? []} />}
       {tab === 'leave' && <Leave me={me} employees={active} />}
       {tab === 'runs' && payroll && <PayRuns />}
+      {tab === 'year-end' && payroll && <YearEnd />}
       {tab === 'settings' && <PayrollSettingsCard />}
     </div>
   );
@@ -504,7 +506,7 @@ function PayRunDialog({ id, onClose, onChanged }: { id: string | null; onClose: 
           {action.error && <Alert>{action.error}</Alert>}
           {emp && (
             <Alert tone="info" title={`EMP201 for ${emp.period}: ${zar(emp.total, true)} due by ${date(emp.dueOn)}`}>
-              PAYE {zar(emp.paye, true)} · UIF {zar(emp.uif, true)} · SDL {zar(emp.sdl, true)}. {emp.note}
+              PAYE {zar(emp.paye, true)}{Number(emp.eti) > 0 && <> less ETI {zar(emp.eti, true)}</>} · UIF {zar(emp.uif, true)} · SDL {zar(emp.sdl, true)}.{Number(emp.etiCarriedForward) > 0 && <> ETI of {zar(emp.etiCarriedForward, true)} carries forward.</>} {emp.note}
             </Alert>
           )}
           <div className="overflow-x-auto rounded-lg border border-line">
@@ -539,7 +541,7 @@ function PayRunDialog({ id, onClose, onChanged }: { id: string | null; onClose: 
               <p className="mt-2 text-xs text-ink-3">Employer contributions: UIF {zar(open.uifEmployer, true)}, SDL {zar(open.sdl, true)}.</p>
             </div>
           )}
-          <p className="text-xs text-ink-3">Not calculated: Employment Tax Incentive, retirement fund contributions, fringe benefits, bonuses and other irregular pay. Check payroll before paying staff.</p>
+          <p className="text-xs text-ink-3">Not calculated: retirement fund contributions, fringe benefits, bonuses and other irregular pay. Check payroll before paying staff.</p>
         </div>
       )}
     </Dialog>
@@ -548,13 +550,13 @@ function PayRunDialog({ id, onClose, onChanged }: { id: string | null; onClose: 
 
 function PayrollSettingsCard() {
   const settings = useAsync(() => api.payroll.settings(), []);
-  const [form, setForm] = useState({ sdlLiable: true, monthlyHours: '195.0', payeReference: '', uifReference: '' });
+  const [form, setForm] = useState({ sdlLiable: true, monthlyHours: '195.0', payeReference: '', uifReference: '', etiEligible: false });
   const [msg, setMsg] = useState<{ tone: 'good' | 'critical'; text: string } | null>(null);
-  useEffect(() => { const s = settings.data; if (s) setForm({ sdlLiable: s.sdlLiable, monthlyHours: s.monthlyHours, payeReference: s.payeReference ?? '', uifReference: s.uifReference ?? '' }); }, [settings.data]);
+  useEffect(() => { const s = settings.data; if (s) setForm({ sdlLiable: s.sdlLiable, monthlyHours: s.monthlyHours, payeReference: s.payeReference ?? '', uifReference: s.uifReference ?? '', etiEligible: s.etiEligible }); }, [settings.data]);
   const save = async () => {
     setMsg(null);
     try {
-      await api.payroll.updateSettings({ sdlLiable: form.sdlLiable, monthlyHours: form.monthlyHours, payeReference: form.payeReference || null, uifReference: form.uifReference || null });
+      await api.payroll.updateSettings({ sdlLiable: form.sdlLiable, monthlyHours: form.monthlyHours, payeReference: form.payeReference || null, uifReference: form.uifReference || null, etiEligible: form.etiEligible });
       setMsg({ tone: 'good', text: 'Saved.' });
     } catch (err) {
       setMsg({ tone: 'critical', text: (err as Error).message });
@@ -569,6 +571,7 @@ function PayrollSettingsCard() {
           <Field label="UIF reference"><Input value={form.uifReference} onChange={(e) => setForm({ ...form, uifReference: e.target.value })} maxLength={20} /></Field>
           <Field label="Hours in a month" hint="Turns a salary into an hourly rate for overtime (45 h week = 195)"><Input inputMode="decimal" value={form.monthlyHours} onChange={(e) => setForm({ ...form, monthlyHours: e.target.value })} /></Field>
           <label className="flex items-center gap-2 self-end pb-2 text-sm"><input type="checkbox" checked={form.sdlLiable} onChange={(e) => setForm({ ...form, sdlLiable: e.target.checked })} /> Pay SDL (annual payroll over R500 000)</label>
+          <label className="flex items-start gap-2 text-sm sm:col-span-2"><input className="mt-1" type="checkbox" checked={form.etiEligible} onChange={(e) => setForm({ ...form, etiEligible: e.target.checked })} /><span>Claim the Employment Tax Incentive<span className="block text-xs text-ink-3">Only if this employer qualifies (registered for PAYE, not a government entity). Worked out per payslip for staff aged 18 to 29 in their first 24 months, paid under R7 500, and set off against PAYE.</span></span></label>
         </div>
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
         <div className="flex justify-end"><Button onClick={() => void save()}>Save</Button></div>

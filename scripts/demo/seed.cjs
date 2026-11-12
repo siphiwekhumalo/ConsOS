@@ -499,7 +499,7 @@ const step = (s) => console.log(`\n▸ ${s}`);
   await api('foreman', 'POST', '/hse/ncrs', { projectId: tp.id, title: 'Insulation thickness below specification', description: 'Sample cut-outs on line 12 show 40 mm instead of 50 mm.', category: 'material', severity: 'major', raisedOn: day(4), dueOn: day(-5) });
 
   // ================================================================ people and payroll
-  step('Employees, tickets, leave, timesheets and payroll (Jan–Feb 2026)');
+  step('Employees, tickets, leave, timesheets and payroll (Jan–Feb and Sep–Oct 2026, with ETI)');
   await api('owner', 'PATCH', '/payroll/settings', { payeReference: '7261113001', uifReference: 'U261113001', sdlLiable: true });
   const PEOPLE = [
     ['E1001', 'Sipho', 'Ndlovu', 'Insulator', 'hourly', '68.00', '1991-03-14', 0],
@@ -561,6 +561,42 @@ const step = (s) => console.log(`\n▸ ${s}`);
     await api('finance', 'POST', '/finance/journals', { entryDate: pay, description: `Net wages ${period}`, lines: [{ accountId: acc('2250'), debit: done.netTotal }, { accountId: bank, credit: done.netTotal }] });
     await api('finance', 'POST', '/finance/journals', { entryDate: emp201On, description: `SARS EMP201 ${period}`, lines: [{ accountId: acc('2200'), debit: statutory }, { accountId: bank, credit: statutory }] });
     payrollBank.push({ txnDate: pay, description: `SALARIES ${period}`, amount: `-${done.netTotal}` }, { txnDate: emp201On, description: `SARS-PAYE EMP201 ${period}`, amount: `-${statutory}` });
+  }
+  // 2026/27: two learners who qualify for the Employment Tax Incentive join, and the
+  // company claims it. September and October run on the 2027 tax tables.
+  await api('owner', 'PATCH', '/payroll/settings', { etiEligible: true });
+  for (const [no, first, last, occupation, rate, dob, start] of [
+    ['E1013', 'Zanele', 'Dube', 'Learner insulator', '28.00', '2005-03-10', '2026-04-01'],
+    ['E1014', 'Musa', 'Khoza', 'Learner scaffolder', '30.00', '2004-08-22', '2026-06-01'],
+  ]) {
+    const idNumber = `${dob.slice(2, 4)}${dob.slice(5, 7)}${dob.slice(8, 10)}${between(1000000, 9999999)}`;
+    staff.push(await api('finance', 'POST', '/payroll/employees', { employeeNo: no, firstName: first, lastName: last, occupation, employmentType: 'fixed_term', payBasis: 'hourly', rate, startDate: start, private: { idNumber, dateOfBirth: dob, taxNumber: `0${between(100000000, 999999999)}` } }));
+  }
+  for (const [period, pay, emp201On] of [['2026-09', '2026-09-25', '2026-10-06'], ['2026-10', '2026-10-23', '2026-11-06']]) {
+    const last = new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5)), 0)).getUTCDate();
+    for (const d of weekdaysBetween(`${period}-01`, `${period}-${last}`)) {
+      const entries = staff
+        .filter((e) => e.payBasis === 'hourly' || ['E1009', 'E1010'].includes(e.employeeNo))
+        .filter(() => rand() > 0.05)
+        .map((e) => ({ employeeId: e.id, projectId: crewOf(e).id, costCodeId: crewOf(e).codes[crewOf(e).labour], workDate: d, normalHours: '9', overtimeHours: rand() < 0.15 ? String(between(1, 2)) : undefined }));
+      await api('foreman', 'POST', '/payroll/timesheets', { entries });
+    }
+    const pending = await api('pm', 'GET', `/payroll/timesheets?from=${period}-01&to=${period}-${last}&status=submitted`);
+    for (let i = 0; i < pending.length; i += 900) await api('pm', 'POST', '/payroll/timesheets/approve', { ids: pending.slice(i, i + 900).map((t) => t.id) });
+    const run = await api('finance', 'POST', '/payroll/pay-runs', { period, payDate: pay });
+    const done = await api('finance', 'POST', `/payroll/pay-runs/${run.id}/finalise`);
+    // The EMP201 is paid net of the ETI set off against PAYE.
+    const emp201 = await api('finance', 'GET', `/payroll/pay-runs/${run.id}/emp201`);
+    await api('finance', 'POST', '/finance/journals', { entryDate: pay, description: `Net wages ${period}`, lines: [{ accountId: acc('2250'), debit: done.netTotal }, { accountId: bank, credit: done.netTotal }] });
+    await api('finance', 'POST', '/finance/journals', {
+      entryDate: emp201On,
+      description: `SARS EMP201 ${period}${Number(emp201.eti) ? ` (ETI R${emp201.eti} set off)` : ''}`,
+      lines: [
+        { accountId: acc('2200'), debit: emp201.total },
+        { accountId: bank, credit: emp201.total },
+      ],
+    });
+    payrollBank.push({ txnDate: pay, description: `SALARIES ${period}`, amount: `-${done.netTotal}` }, { txnDate: emp201On, description: `SARS-PAYE EMP201 ${period}`, amount: `-${emp201.total}` });
   }
   await api('finance', 'POST', `/finance/bank/${bank}/import`, { lines: payrollBank });
   await api('finance', 'POST', `/finance/bank/${bank}/auto-match`);
