@@ -23,6 +23,8 @@ logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","logger
 app = FastAPI(title="ConstructOS AI engine", version="0.1.0", docs_url="/ai/docs", openapi_url="/ai/openapi.json")
 
 REQUEST_ROLES = {"owner", "admin", "project_manager", "finance"}
+# Staff only: client portal accounts never see AI results.
+STAFF_ROLES = {"owner", "admin", "project_manager", "site_foreman", "finance", "viewer"}
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
 
 
@@ -56,6 +58,8 @@ def _job_out(row: dict) -> dict:
 
 
 def require_ai_module(p: PrincipalDep) -> Principal:
+    if p.role not in STAFF_ROLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not permit this action")
     with tenant_tx(p.tenant_id) as cur:
         cur.execute("select coalesce(bool_or('mod_ai' = any(active_modules)), false) as ok from tenants")
         row = cur.fetchone()

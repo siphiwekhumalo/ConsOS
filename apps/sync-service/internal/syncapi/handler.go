@@ -13,6 +13,9 @@ import (
 
 var pushRoles = map[string]bool{"owner": true, "admin": true, "project_manager": true, "site_foreman": true}
 
+// pullRoles: staff only. Client portal accounts never read site diaries.
+var pullRoles = map[string]bool{"owner": true, "admin": true, "project_manager": true, "site_foreman": true, "finance": true, "viewer": true}
+
 type Handler struct {
 	store *Store
 	log   *slog.Logger
@@ -108,6 +111,10 @@ func (h *Handler) push(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) pull(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.FromContext(r.Context())
+	if !pullRoles[p.Role] {
+		errorJSON(w, http.StatusForbidden, "Your role does not permit this action")
+		return
+	}
 	if !h.requireField(w, r, p) {
 		return
 	}

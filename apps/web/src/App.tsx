@@ -133,6 +133,13 @@ export function App() {
       }}
     >
       <Suspense fallback={<PageFallback />}>
+      {me.user.role === 'client' ? (
+        // Client accounts are outsiders: the Client Portal is the only page they can open.
+        <Routes>
+          <Route path="/portal/:section?" element={guard('/portal', <Portal me={me} />)} />
+          <Route path="*" element={<Navigate to="/portal" replace />} />
+        </Routes>
+      ) : (
       <Routes>
         <Route path="/" element={<Dashboard me={me} />} />
         <Route path="/analytics" element={guard('/analytics', <Analytics me={me} />)} />
@@ -148,17 +155,18 @@ export function App() {
         <Route path="/hse/:section?" element={guard('/hse', <Hse me={me} />)} />
         <Route path="/fleet/:section?" element={guard('/fleet', <Fleet me={me} />)} />
         <Route path="/crm/:section?" element={guard('/crm', <Crm me={me} />)} />
-        <Route path="/estimating" element={guard('/estimating', <Estimating />)} />
+        <Route path="/estimating/:section?" element={guard('/estimating', <Estimating me={me} />)} />
         <Route path="/finance/:section?" element={guard('/finance', <Finance me={me} />)} />
         <Route path="/procurement/:section?" element={guard('/procurement', <Procurement me={me} />)} />
         <Route path="/payroll/:section?" element={guard('/payroll', <Payroll me={me} />)} />
         {/* Not /ai: that prefix belongs to the AI service behind the gateway. */}
         <Route path="/agent/:section?" element={guard('/agent', <AiAgent me={me} />)} />
-        <Route path="/portal" element={guard('/portal', <Portal />)} />
+        <Route path="/portal/:section?" element={guard('/portal', <Portal me={me} />)} />
         <Route path="/audit" element={guard('/audit', <Audit />)} />
         <Route path="/settings/users" element={guard('/settings/users', <Users me={me} />)} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      )}
       </Suspense>
     </AppShell>
   );

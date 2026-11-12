@@ -15,6 +15,9 @@ export const RequiresModule = (moduleId: ModuleId) => SetMetadata(REQUIRED_MODUL
 /** Require one of these roles. */
 export const Roles = (...roles: UserRole[]) => SetMetadata(REQUIRED_ROLES, roles);
 
+/** Every role, client accounts included: only for routes a client must reach (who am I, keep me signed in). */
+export const EVERYONE: UserRole[] = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance', 'viewer', 'client'];
+
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): Principal => {
   const req = ctx.switchToHttp().getRequest<{ principal?: Principal }>();
   if (!req.principal) throw new Error('CurrentUser used on an unauthenticated route');

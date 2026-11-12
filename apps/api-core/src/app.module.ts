@@ -31,6 +31,9 @@ import { CrmController } from './crm/crm.controller';
 import { InventoryController } from './inventory/inventory.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
 import { PmController } from './pm/pm.controller';
+import { FieldQueriesController } from './field/queries.controller';
+import { EstimatingController } from './estimating/estimating.controller';
+import { PortalController } from './portal/portal.controller';
 
 @Global()
 @Module({})
@@ -76,6 +79,9 @@ export class AppModule {
         InventoryController,
         AnalyticsController,
         PmController,
+        FieldQueriesController,
+        EstimatingController,
+        PortalController,
       ],
       providers: [StorageService, LedgerService, PurchaseOrdersService],
     };

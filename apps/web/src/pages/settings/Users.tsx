@@ -12,6 +12,7 @@ const ROLE_INFO: Record<Role, string> = {
   site_foreman: 'Logs site diaries and documents; no commercial data',
   finance: 'Commercial sign-off, audit trail, financial modules',
   viewer: 'Read-only access to projects',
+  client: 'An outside client: sees only the Client Portal for projects shared with them (Client Portal › Client access)',
 };
 const ROLES = Object.keys(ROLE_INFO) as Role[];
 

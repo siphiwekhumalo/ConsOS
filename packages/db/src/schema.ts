@@ -29,6 +29,7 @@ export const userRole = pgEnum('user_role', [
   'site_foreman',
   'finance',
   'viewer',
+  'client',
 ]);
 
 export const projectStatus = pgEnum('project_status', [
@@ -1210,6 +1211,7 @@ export const pmMilestones = pgTable('pm_milestones', {
   description: text('description').notNull().default(''),
   dueOn: date('due_on').notNull(),
   completedOn: date('completed_on'),
+  signoffRequestedAt: timestamp('signoff_requested_at', { withTimezone: true }),
   createdBy: uuid('created_by').notNull(),
   ...timestamps,
 });
@@ -1286,3 +1288,97 @@ export type PmTaskStatus = (typeof pmTaskStatus.enumValues)[number];
 export type PmPriority = (typeof pmPriority.enumValues)[number];
 export type PmMilestone = typeof pmMilestones.$inferSelect;
 export type PmRisk = typeof pmRisks.$inferSelect;
+
+// ---------------------------------------------------------------- RFIs, estimating, client portal (0016)
+
+export const fieldQueries = pgTable('field_queries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  kind: text('kind').notNull(),
+  queryNo: integer('query_no').notNull(),
+  projectId: uuid('project_id').notNull(),
+  subject: text('subject').notNull(),
+  detail: text('detail').notNull().default(''),
+  party: text('party').notNull(),
+  raisedOn: date('raised_on').notNull(),
+  requiredBy: date('required_by'),
+  status: text('status').notNull().default('open'),
+  response: text('response'),
+  respondedOn: date('responded_on'),
+  costImpact: boolean('cost_impact').notNull().default(false),
+  timeImpactDays: integer('time_impact_days').notNull().default(0),
+  variationId: uuid('variation_id'),
+  raisedBy: uuid('raised_by').notNull(),
+  ...timestamps,
+});
+
+export type RegionLoadings = Record<string, number>;
+export const estimatingSettings = pgTable('estimating_settings', {
+  tenantId: uuid('tenant_id').primaryKey(),
+  labourRate: numeric('labour_rate', { precision: 10, scale: 2 }).notNull().default('185'),
+  overheadPct: numeric('overhead_pct', { precision: 5, scale: 2 }).notNull().default('12'),
+  profitPct: numeric('profit_pct', { precision: 5, scale: 2 }).notNull().default('10'),
+  regionLoadings: jsonb('region_loadings').$type<RegionLoadings>().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const rateItems = pgTable('rate_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  code: text('code').notNull(),
+  description: text('description').notNull(),
+  unit: text('unit').notNull(),
+  category: text('category').notNull().default('insulation'),
+  labourHours: numeric('labour_hours', { precision: 10, scale: 3 }).notNull().default('0'),
+  materialCost: numeric('material_cost', { precision: 14, scale: 2 }).notNull().default('0'),
+  wastePct: numeric('waste_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+  plantCost: numeric('plant_cost', { precision: 14, scale: 2 }).notNull().default('0'),
+  subcontractCost: numeric('subcontract_cost', { precision: 14, scale: 2 }).notNull().default('0'),
+  notes: text('notes').notNull().default(''),
+  isActive: boolean('is_active').notNull().default(true),
+  ...timestamps,
+});
+
+export const takeoffs = pgTable('takeoffs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  estimateId: uuid('estimate_id').notNull(),
+  title: text('title').notNull(),
+  drawingRef: text('drawing_ref'),
+  region: text('region').notNull().default('Gauteng'),
+  status: text('status').notNull().default('measuring'),
+  pricedAt: timestamp('priced_at', { withTimezone: true }),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export const takeoffLines = pgTable('takeoff_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  takeoffId: uuid('takeoff_id').notNull(),
+  rateItemId: uuid('rate_item_id').notNull(),
+  location: text('location').notNull().default(''),
+  quantity: numeric('quantity', { precision: 14, scale: 3 }).notNull(),
+});
+
+export const portalAccess = pgTable('portal_access', {
+  tenantId: uuid('tenant_id').notNull(),
+  userId: uuid('user_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  grantedBy: uuid('granted_by').notNull(),
+  grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const milestoneSignoffs = pgTable('milestone_signoffs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  milestoneId: uuid('milestone_id').notNull(),
+  decision: text('decision').notNull(),
+  comment: text('comment').notNull().default(''),
+  signedBy: uuid('signed_by').notNull(),
+  signedName: text('signed_name').notNull(),
+  signedAt: timestamp('signed_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type RateItem = typeof rateItems.$inferSelect;
+export type FieldQuery = typeof fieldQueries.$inferSelect;

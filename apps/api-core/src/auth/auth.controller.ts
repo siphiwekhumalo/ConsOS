@@ -3,7 +3,7 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { z } from 'zod';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import { AuthService } from './auth.service';
-import { CurrentUser, Public } from './decorators';
+import { CurrentUser, EVERYONE, Public, Roles } from './decorators';
 import type { Principal } from './auth.types';
 
 const LoginBody = z.object({
@@ -28,6 +28,7 @@ export class AuthController {
 
   /** Authenticated: exchange the current (unexpired) token for a new one. */
   @Post('refresh')
+  @Roles(...EVERYONE)
   @HttpCode(200)
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })

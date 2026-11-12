@@ -11,7 +11,7 @@ export type ModuleId =
   | 'mod_portal'
   | 'mod_ai';
 
-export type Role = 'owner' | 'admin' | 'project_manager' | 'site_foreman' | 'finance' | 'viewer';
+export type Role = 'owner' | 'admin' | 'project_manager' | 'site_foreman' | 'finance' | 'viewer' | 'client';
 
 export interface Me {
   user: { id: string; email: string; fullName: string; role: Role };
@@ -550,6 +550,50 @@ export interface StockMovement {
 }
 export interface ReorderRow { itemId: string; sku: string; name: string; unit: string; onHand: string; reorderLevel: string; suggestedOrder: string }
 export type StockLines = { itemId: string; quantity: string }[];
+
+// ------------------------------------------------------------------ RFIs, estimating, client portal
+
+export interface FieldQuery {
+  id: string;
+  ref: string;
+  kind: 'rfi' | 'si';
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  subject: string;
+  detail: string;
+  party: string;
+  raisedOn: string;
+  requiredBy: string | null;
+  status: 'open' | 'answered' | 'closed';
+  response: string | null;
+  respondedOn: string | null;
+  costImpact: boolean;
+  timeImpactDays: number;
+  overdue: boolean;
+  daysOpen: number;
+}
+export type RateCategory = 'insulation' | 'cladding' | 'scaffolding' | 'access' | 'refractory' | 'preliminaries' | 'other';
+export interface RateItemInput { code: string; description: string; unit: string; category: RateCategory; labourHours: string; materialCost: string; wastePct: string; plantCost: string; subcontractCost: string; notes?: string; isActive?: boolean }
+export interface BuildUp { labour: string; material: string; plant: string; subcontract: string; direct: string; loadingPct: string; costRate: string; sellRate: string }
+export interface RateItem extends RateItemInput { id: string; notes: string; isActive: boolean; buildUp: BuildUp; usedIn: number; updatedAt: string }
+export interface EstimatingSettings { labourRate: string; overheadPct: string; profitPct: string; regionLoadings: Record<string, number>; updatedAt: string | null }
+export interface TakeoffSummary { id: string; estimateId: string; estimateRef: string; estimateTitle: string; stage: EstimateStage; title: string; drawingRef: string | null; region: string; status: 'measuring' | 'priced'; pricedAt: string | null; lines: number; cost: string; sell: string; margin: string; marginPct: string | null; createdAt: string }
+export interface Takeoff extends Omit<TakeoffSummary, 'lines' | 'cost' | 'sell' | 'margin' | 'marginPct'> {
+  items: { id: string; rateItemId: string; code: string; description: string; unit: string; location: string; quantity: string; costRate: string; sellRate: string; cost: string; sell: string }[];
+  totals: { cost: string; sell: string; margin: string; marginPct: string | null };
+}
+export interface PortalSummary { contractValue: string; certifiedToDate: string; progressPct: number; milestonesDone: number; milestonesTotal: number; milestonesLate: number; awaitingSignoff: number }
+export interface PortalMilestone { id: string; name: string; description: string; dueOn: string; completedOn: string | null; progress: number; state: MilestoneState; signoff: 'accepted' | 'requested' | 'rejected' | 'not_requested'; history: { decision: 'accepted' | 'rejected'; comment: string; signedName: string; signedAt: string }[] }
+export interface PortalProject extends PortalSummary {
+  project: { id: string; code: string; name: string; status: string; startDate: string | null; plannedCompletion: string | null; contractForm: string | null };
+  milestones: PortalMilestone[];
+  valuations: { no: number; periodEnd: string; status: string; grossToDate: string; retentionToDate: string; amountDue: string; certificateRef: string | null }[];
+  variations: { ref: string; title: string; status: string; valueClaimed: string; valueApproved: string | null; timeImpactDays: number }[];
+  safety: { daysSinceLostTimeInjury: number | null; recordable12m: number; nearMisses12m: number };
+  siteProgress: { entryDate: string; weather: string | null; workforceCount: number | null; workCompleted: string }[];
+}
+export interface PortalClient { id: string; fullName: string; email: string; isActive: boolean; projects: { projectId: string; code: string; name: string; grantedAt: string }[] }
 
 // ------------------------------------------------------------------ project management
 
@@ -1523,6 +1567,38 @@ export const api = {
     certify: (id: string, certId: string, body: { invoiceNo?: string; invoiceDate?: string }) => post<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}/certify`, body),
 
     bbbee: (from?: string, to?: string) => request<BbbeeReport>(`/api/v1/procurement/reports/bbbee${qs({ from, to })}`),
+  },
+
+  field: {
+    queries: (q: { projectId?: string; kind?: 'rfi' | 'si' } = {}) => request<FieldQuery[]>(`/api/v1/field/queries${qs(q)}`),
+    raise: (body: { kind: 'rfi' | 'si'; projectId: string; subject: string; detail?: string; party: string; raisedOn: string; requiredBy?: string | null }) => post<FieldQuery>('/api/v1/field/queries', body),
+    answer: (id: string, body: { response: string; respondedOn: string; costImpact?: boolean; timeImpactDays?: number }) => post<FieldQuery>(`/api/v1/field/queries/${id}/answer`, body),
+    close: (id: string) => post<FieldQuery>(`/api/v1/field/queries/${id}/close`, {}),
+  },
+
+  estimating: {
+    settings: () => request<EstimatingSettings>('/api/v1/estimating/settings'),
+    updateSettings: (body: Partial<Omit<EstimatingSettings, 'updatedAt'>>) => patch<EstimatingSettings>('/api/v1/estimating/settings', body),
+    rates: (region?: string) => request<{ region: string; settings: EstimatingSettings; items: RateItem[] }>(`/api/v1/estimating/rates${qs({ region })}`),
+    addRate: (body: RateItemInput) => post<RateItem>('/api/v1/estimating/rates', body),
+    updateRate: (id: string, body: Partial<RateItemInput>) => patch<RateItem>(`/api/v1/estimating/rates/${id}`, body),
+    deleteRate: (id: string) => request<{ deleted: true }>(`/api/v1/estimating/rates/${id}`, { method: 'DELETE' }),
+    takeoffs: (estimateId?: string) => request<TakeoffSummary[]>(`/api/v1/estimating/takeoffs${qs({ estimateId })}`),
+    takeoff: (id: string) => request<Takeoff>(`/api/v1/estimating/takeoffs/${id}`),
+    addTakeoff: (body: { estimateId: string; title: string; drawingRef?: string; region: string }) => post<Takeoff>('/api/v1/estimating/takeoffs', body),
+    addLine: (id: string, body: { rateItemId: string; location?: string; quantity: string }) => post<Takeoff>(`/api/v1/estimating/takeoffs/${id}/lines`, body),
+    removeLine: (id: string, lineId: string) => request<Takeoff>(`/api/v1/estimating/takeoffs/${id}/lines/${lineId}`, { method: 'DELETE' }),
+    price: (id: string) => post<Takeoff>(`/api/v1/estimating/takeoffs/${id}/price`, {}),
+  },
+
+  portal: {
+    projects: () => request<(PortalSummary & { id: string; code: string; name: string; status: string })[]>('/api/v1/portal/projects'),
+    project: (id: string) => request<PortalProject>(`/api/v1/portal/projects/${id}`),
+    requestSignoff: (milestoneId: string) => post<PortalMilestone[]>(`/api/v1/portal/milestones/${milestoneId}/request-signoff`, {}),
+    signoff: (milestoneId: string, body: { decision: 'accepted' | 'rejected'; comment?: string }) => post<PortalMilestone[]>(`/api/v1/portal/milestones/${milestoneId}/signoff`, body),
+    access: () => request<PortalClient[]>('/api/v1/portal/access'),
+    grant: (userId: string, projectId: string) => post<{ granted: true }>('/api/v1/portal/access', { userId, projectId }),
+    revoke: (userId: string, projectId: string) => request<{ revoked: true }>(`/api/v1/portal/access/${userId}/${projectId}`, { method: 'DELETE' }),
   },
 
   pm: {
