@@ -13,7 +13,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
@@ -22,7 +22,7 @@ import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { invoiceTotals, money, supplierInvoicePosting, vatFor } from './calc';
-import { COST_CATEGORY_KEY } from './chart';
+import { COST_CATEGORY_KEY, ensureSystemAccounts } from './chart';
 import { LedgerService, ledgerError } from './ledger.service';
 import { isoDate } from './ledger.controller';
 
@@ -239,6 +239,17 @@ export class PayablesController {
         const [supplier] = await tx.select().from(S).where(eq(S.id, inv.supplierId));
         const lines = await tx.select().from(SIL).where(eq(SIL.invoiceId, id)).orderBy(asc(SIL.lineNo));
         const keys = await this.ledger.systemAccounts(tx, ['ap_control', 'vat_input', ...Object.values(COST_CATEGORY_KEY)]);
+        // Order lines for stock (received into a store and already in inventory via GRNI).
+        const poLineIds = lines.map((l) => l.poLineId).filter((x): x is string => Boolean(x));
+        const stockPoLines = new Map(
+          (poLineIds.length
+            ? await tx.select().from(schema.purchaseOrderLines).where(and(inArray(schema.purchaseOrderLines.id, poLineIds), isNotNull(schema.purchaseOrderLines.stockItemId)))
+            : []
+          ).map((l) => [l.id, l]),
+        );
+        const grni = stockPoLines.size && (await ensureSystemAccounts(tx, p.tenantId, ['grni', 'stock_adjustments']))
+          ? await this.ledger.systemAccounts(tx, ['grni', 'stock_adjustments'])
+          : null;
         const journal = await this.ledger.post(
           tx,
           p,
@@ -248,12 +259,20 @@ export class PayablesController {
             vatInput: keys.vat_input,
             vatTotal: inv.vatTotal,
             total: inv.total,
-            lines: lines.map((l) => ({
-              accountId: l.accountId ?? keys[COST_CATEGORY_KEY[l.category!]],
-              amount: l.amount,
-              projectId: l.projectId,
-              description: l.description,
-            })),
+            lines: lines.flatMap((l) => {
+              // Stock already received into a store: clear GRNI at the order value; any price
+              // difference is a stock adjustment, so the stores ledger and the GL stay equal.
+              const stock = l.poLineId ? stockPoLines.get(l.poLineId) : undefined;
+              if (stock && grni) {
+                const atOrderPrice = new Decimal(l.quantity!).times(stock.unitPrice).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+                const variance = new Decimal(l.amount).minus(atOrderPrice);
+                return [
+                  { accountId: grni.grni, amount: atOrderPrice.toFixed(2), projectId: null, description: `${l.description} (received)` },
+                  ...(variance.isZero() ? [] : [{ accountId: grni.stock_adjustments, amount: variance.toFixed(2), projectId: null, description: 'Purchase price variance' }]),
+                ];
+              }
+              return [{ accountId: l.accountId ?? keys[COST_CATEGORY_KEY[l.category!]], amount: l.amount, projectId: l.projectId, description: l.description }];
+            }),
           }),
         );
         const projectLines = lines.filter((l) => l.projectId);

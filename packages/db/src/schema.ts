@@ -320,7 +320,7 @@ export const accounts = pgTable('accounts', {
   ...timestamps,
 });
 
-export const journalSource = pgEnum('journal_source', ['manual', 'supplier_invoice', 'customer_invoice', 'payment', 'bank', 'reversal', 'void', 'payroll']);
+export const journalSource = pgEnum('journal_source', ['manual', 'supplier_invoice', 'customer_invoice', 'payment', 'bank', 'reversal', 'void', 'payroll', 'stores']);
 
 export const journals = pgTable('journals', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -435,6 +435,65 @@ export const crmActivities = pgTable('crm_activities', {
   nextStep: text('next_step'),
   followUpOn: date('follow_up_on'),
   followUpDone: boolean('follow_up_done').notNull().default(false),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------------------------------------------------------------- inventory (0013)
+
+export const stockItems = pgTable('stock_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  sku: text('sku').notNull(),
+  name: text('name').notNull(),
+  unit: text('unit').notNull(),
+  category: text('category').notNull(),
+  reorderLevel: numeric('reorder_level', { precision: 14, scale: 3 }).notNull().default('0'),
+  reorderQty: numeric('reorder_qty', { precision: 14, scale: 3 }).notNull().default('0'),
+  isActive: boolean('is_active').notNull().default(true),
+  ...timestamps,
+});
+
+export const stores = pgTable('stores', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  kind: text('kind').notNull(),
+  projectId: uuid('project_id'),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stockBalances = pgTable('stock_balances', {
+  tenantId: uuid('tenant_id').notNull(),
+  itemId: uuid('item_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+  quantity: numeric('quantity', { precision: 14, scale: 3 }).notNull(),
+  value: numeric('value', { precision: 18, scale: 2 }).notNull(),
+  avgCost: numeric('avg_cost', { precision: 18, scale: 4 }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const stockMovementKind = pgEnum('stock_movement_kind', ['receipt', 'issue', 'return', 'transfer_out', 'transfer_in', 'adjustment']);
+
+export const stockMovements = pgTable('stock_movements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  docNo: integer('doc_no').notNull(),
+  itemId: uuid('item_id').notNull(),
+  storeId: uuid('store_id').notNull(),
+  kind: stockMovementKind('kind').notNull(),
+  quantity: numeric('quantity', { precision: 14, scale: 3 }).notNull(),
+  unitCost: numeric('unit_cost', { precision: 18, scale: 4 }),
+  value: numeric('value', { precision: 18, scale: 2 }),
+  movedOn: date('moved_on').notNull(),
+  projectId: uuid('project_id'),
+  costCodeId: uuid('cost_code_id'),
+  goodsReceiptId: uuid('goods_receipt_id'),
+  otherStoreId: uuid('other_store_id'),
+  reference: text('reference'),
+  note: text('note'),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -662,9 +721,11 @@ export const purchaseOrderLines = pgTable('purchase_order_lines', {
   costCodeId: uuid('cost_code_id'),
   category: costCategory('category'),
   accountId: uuid('account_id'),
+  stockItemId: uuid('stock_item_id'),
 });
 
 export const goodsReceipts = pgTable('goods_receipts', {
+  storeId: uuid('store_id'),
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
   grnNo: integer('grn_no').notNull(),

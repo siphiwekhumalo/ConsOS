@@ -21,7 +21,10 @@ export type SystemKey =
   | 'bank_charges'
   | 'payroll_liabilities'
   | 'wages_payable'
-  | 'salaries_overhead';
+  | 'salaries_overhead'
+  | 'inventory'
+  | 'stock_adjustments'
+  | 'grni';
 
 export interface ChartEntry {
   code: string;
@@ -41,6 +44,7 @@ export const DEFAULT_CHART: ChartEntry[] = [
   { code: '1150', name: 'Retention receivable', type: 'asset', systemKey: 'retention_receivable' },
   { code: '1200', name: 'VAT input', type: 'asset', systemKey: 'vat_input' },
   { code: '1300', name: 'Prepayments and deposits', type: 'asset' },
+  { code: '1400', name: 'Inventory: stores', type: 'asset', systemKey: 'inventory' },
   { code: '1500', name: 'Plant and equipment', type: 'asset' },
   { code: '1510', name: 'Accumulated depreciation: plant', type: 'asset' },
   { code: '1600', name: 'Vehicles', type: 'asset' },
@@ -51,6 +55,7 @@ export const DEFAULT_CHART: ChartEntry[] = [
   { code: '2200', name: 'PAYE, UIF and SDL payable', type: 'liability', systemKey: 'payroll_liabilities' },
   { code: '2250', name: 'Net wages payable', type: 'liability', systemKey: 'wages_payable' },
   { code: '2300', name: 'Accrued expenses', type: 'liability' },
+  { code: '2350', name: 'Goods received not invoiced', type: 'liability', systemKey: 'grni' },
   { code: '2500', name: 'Long-term borrowings', type: 'liability' },
   { code: '3000', name: 'Share capital', type: 'equity' },
   { code: '3100', name: 'Retained earnings', type: 'equity', systemKey: 'retained_earnings' },
@@ -71,6 +76,7 @@ export const DEFAULT_CHART: ChartEntry[] = [
   { code: '6500', name: 'IT and software', type: 'expense' },
   { code: '6800', name: 'Bank charges', type: 'expense', systemKey: 'bank_charges' },
   { code: '6900', name: 'Interest paid', type: 'expense' },
+  { code: '6950', name: 'Stock losses and adjustments', type: 'expense', systemKey: 'stock_adjustments' },
 ];
 
 /**

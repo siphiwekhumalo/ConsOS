@@ -26,6 +26,7 @@ import { vatFor, invoiceTotals } from '../ledger/calc';
 import { bbbeeSpend, canApproveOrder, lineAmount, lineCommitment, lineProgress, orderTotals } from './calc';
 import { OrderBody, PurchaseOrdersService, poLabel, validateLines } from './orders.service';
 import { SupplierBody } from '../ledger/payables.controller';
+import { ensureSystemAccounts } from '../ledger/chart';
 
 const PO = schema.purchaseOrders;
 const POL = schema.purchaseOrderLines;
@@ -48,6 +49,8 @@ const Receive = z.object({
   receivedOn: isoDate,
   deliveryNote: z.string().trim().max(60).optional(),
   notes: z.string().trim().max(2000).optional(),
+  /** The store that stock lines are received into (required when the order has stock lines). */
+  storeId: z.string().uuid().optional(),
   // Zero lines (already fully received) are skipped; at least one line must be more than zero.
   lines: z.array(z.object({ poLineId: z.string().uuid(), quantity: qty })).min(1),
 });
@@ -277,13 +280,47 @@ export class OrdersController {
         if (po.status !== 'approved') throw new BadRequestException('Goods can only be received against an approved order');
         const lines = body.lines.filter((l) => new Decimal(l.quantity).greaterThan(0));
         if (!lines.length) throw new BadRequestException('Enter a quantity received on at least one line');
+        const orderLines = await tx.select().from(POL).where(eq(POL.poId, id));
+        const stockLines = lines
+          .map((l) => ({ l, ol: orderLines.find((x) => x.id === l.poLineId) }))
+          .filter((x): x is { l: (typeof lines)[number]; ol: (typeof orderLines)[number] } => Boolean(x.ol?.stockItemId));
+        if (stockLines.length && !body.storeId) throw new BadRequestException('Choose the store this stock is received into');
         const grnNo = await this.ledger.nextNo(tx, 'goods_receipt');
         const [grn] = await tx
           .insert(GR)
-          .values({ tenantId: p.tenantId, grnNo, poId: id, receivedOn: body.receivedOn, deliveryNote: body.deliveryNote ?? null, notes: body.notes ?? '', receivedBy: p.userId })
+          .values({ tenantId: p.tenantId, grnNo, poId: id, receivedOn: body.receivedOn, deliveryNote: body.deliveryNote ?? null, notes: body.notes ?? '', receivedBy: p.userId, storeId: stockLines.length ? body.storeId! : null })
           .returning();
         await tx.insert(GRL).values(lines.map((l) => ({ tenantId: p.tenantId, receiptId: grn!.id, poLineId: l.poLineId, quantity: l.quantity })));
-        await this.audit(tx, p, 'goods.received', id, { number: poLabel(po.poNo), grnNo, deliveryNote: body.deliveryNote ?? null, lines });
+        // Stock lines go into the store at the order price (the stores ledger values them at average cost).
+        if (stockLines.length) {
+          const docNo = await this.ledger.nextNo(tx, 'stock_doc');
+          const moved = await tx.insert(schema.stockMovements).values(
+            stockLines.map(({ l, ol }) => ({
+              tenantId: p.tenantId,
+              docNo,
+              itemId: ol.stockItemId!,
+              storeId: body.storeId!,
+              kind: 'receipt' as const,
+              quantity: l.quantity,
+              unitCost: ol.unitPrice,
+              movedOn: body.receivedOn,
+              goodsReceiptId: grn!.id,
+              reference: `${poLabel(po.poNo)} GRN-${String(grnNo).padStart(5, '0')}`,
+              createdBy: p.userId,
+            })),
+          ).returning({ value: schema.stockMovements.value });
+          // Stock is an asset from the moment it arrives: Dr inventory, Cr goods received not invoiced.
+          // The supplier's invoice later clears GRNI (see Payables approve).
+          const value = moved.reduce((s, m) => s.plus(m.value!), new Decimal(0));
+          if (value.greaterThan(0) && (await ensureSystemAccounts(tx, p.tenantId, ['inventory', 'grni']))) {
+            const keys = await this.ledger.systemAccounts(tx, ['inventory', 'grni']);
+            await this.ledger.post(tx, p, { entryDate: body.receivedOn, description: `Stock received: ${poLabel(po.poNo)} GRN-${String(grnNo).padStart(5, '0')}`, source: 'stores', sourceId: grn!.id }, [
+              { accountId: keys.inventory, amount: value.toFixed(2), description: 'Stock received' },
+              { accountId: keys.grni, amount: value.negated().toFixed(2), description: 'Awaiting supplier invoice' },
+            ]);
+          }
+        }
+        await this.audit(tx, p, 'goods.received', id, { number: poLabel(po.poNo), grnNo, deliveryNote: body.deliveryNote ?? null, storeId: body.storeId ?? null, lines });
         return this.load(tx, id);
       });
     } catch (err) {

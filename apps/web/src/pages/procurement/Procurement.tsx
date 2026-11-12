@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, Building2, FileQuestion, HardHat, Settings, ShoppingCart } from 'lucide-react';
+import { Award, Building2, FileQuestion, HardHat, Settings, ShoppingCart, Warehouse } from 'lucide-react';
 import { api, type Me, type Party } from '../../api';
 import { useAsync } from '../../lib/useAsync';
 import { date, zar } from '../../lib/format';
@@ -11,9 +11,10 @@ import { PartyTable } from '../finance/Payables';
 import { Orders } from './Orders';
 import { Rfqs } from './Rfqs';
 import { Subcontracts } from './Subcontracts';
+import { Stores } from './Stores';
 import { today } from './shared';
 
-type Tab = 'orders' | 'rfqs' | 'subcontracts' | 'suppliers' | 'bbbee' | 'settings';
+type Tab = 'orders' | 'stores' | 'rfqs' | 'subcontracts' | 'suppliers' | 'bbbee' | 'settings';
 const BUYERS = ['owner', 'admin', 'project_manager', 'finance'];
 
 export function Procurement({ me }: { me: Me }) {
@@ -29,7 +30,7 @@ export function Procurement({ me }: { me: Me }) {
     <div>
       <PageHeader
         title="Procurement & subcontracts"
-        description="Requisitions and purchase orders with approval limits, quotes compared side by side, goods received on site, three-way invoice matching, subcontract payment certificates and B-BBEE procurement spend."
+        description="Requisitions and purchase orders with approval limits, quotes compared side by side, goods received on site or into stores, three-way invoice matching, stores and stock control, subcontract payment certificates and B-BBEE procurement spend."
         eyebrow={<Badge tone="brand">Module 5</Badge>}
       />
       <Tabs<Tab>
@@ -37,6 +38,7 @@ export function Procurement({ me }: { me: Me }) {
         onChange={setTab}
         tabs={[
           { id: 'orders', label: 'Purchase orders', icon: ShoppingCart },
+          ...(role !== 'viewer' ? [{ id: 'stores' as Tab, label: 'Stores', icon: Warehouse }] : []),
           ...(buyer
             ? [
                 { id: 'rfqs' as Tab, label: 'Quotes (RFQs)', icon: FileQuestion },
@@ -50,7 +52,8 @@ export function Procurement({ me }: { me: Me }) {
       />
       {suppliers.error && <Alert>{suppliers.error}</Alert>}
       {tab === 'orders' && <Orders me={me} suppliers={suppliers.data ?? []} projects={projects.data ?? []} accounts={accounts.data ?? []} />}
-      {tab === 'rfqs' && <Rfqs suppliers={suppliers.data ?? []} projects={projects.data ?? []} accounts={accounts.data ?? []} />}
+      {tab === 'stores' && <Stores me={me} projects={projects.data ?? []} />}
+      {tab === 'rfqs' &&<Rfqs suppliers={suppliers.data ?? []} projects={projects.data ?? []} accounts={accounts.data ?? []} />}
       {tab === 'subcontracts' && <Subcontracts me={me} suppliers={suppliers.data ?? []} projects={projects.data ?? []} />}
       {tab === 'suppliers' && (
         <>

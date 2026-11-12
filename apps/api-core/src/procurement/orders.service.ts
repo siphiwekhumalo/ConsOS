@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx } from '@constructos/db';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService } from '../ledger/ledger.service';
+import { ensureSystemAccounts } from '../ledger/chart';
 import { orderTotals } from './calc';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date as YYYY-MM-DD');
@@ -20,6 +21,8 @@ export const OrderLine = z.object({
   costCodeId: z.string().uuid().nullable().optional(),
   category: z.enum(['labour', 'material', 'plant', 'subcontract', 'overhead', 'other']).nullable().optional(),
   accountId: z.string().uuid().nullable().optional(),
+  /** Stock for a store: charged to the inventory account, received into a store. */
+  stockItemId: z.string().uuid().nullable().optional(),
 });
 
 export const OrderBody = z.object({
@@ -40,9 +43,24 @@ export async function validateLines(tx: Tx, lines: z.infer<typeof OrderLine>[]) 
   const codes = codeIds.length ? await tx.select().from(schema.costCodes).where(inArray(schema.costCodes.id, codeIds)) : [];
   const accountIds = lines.map((l) => l.accountId).filter((x): x is string => Boolean(x));
   const accounts = accountIds.length ? await tx.select().from(schema.accounts).where(inArray(schema.accounts.id, accountIds)) : [];
+  const stockIds = lines.map((l) => l.stockItemId).filter((x): x is string => Boolean(x));
+  const items = stockIds.length ? await tx.select().from(schema.stockItems).where(inArray(schema.stockItems.id, stockIds)) : [];
+  let inventoryAccount: string | null = null;
+  if (stockIds.length) {
+    const [{ tenantId }] = await tx.select({ tenantId: schema.tenants.id }).from(schema.tenants);
+    if (!(await ensureSystemAccounts(tx, tenantId!, ['inventory']))) throw new BadRequestException('Set up the chart of accounts (Finance) before ordering stock');
+    const [inv] = await tx.select({ id: schema.accounts.id }).from(schema.accounts).where(eq(schema.accounts.systemKey, 'inventory'));
+    inventoryAccount = inv!.id;
+  }
   return lines.map((l, i) => {
     const n = i + 1;
-    const base = { description: l.description, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate };
+    const base = { description: l.description, unit: l.unit, quantity: l.quantity, unitPrice: l.unitPrice, vatRate: l.vatRate, stockItemId: null as string | null };
+    if (l.stockItemId) {
+      const item = items.find((x) => x.id === l.stockItemId);
+      if (!item || !item.isActive) throw new BadRequestException(`Line ${n}: unknown or inactive stock item`);
+      if (l.projectId) throw new BadRequestException(`Line ${n}: stock goes into a store; issue it to the project from there`);
+      return { ...base, unit: item.unit, stockItemId: item.id, projectId: null, costCodeId: null, category: null, accountId: inventoryAccount };
+    }
     if (l.projectId) {
       if (!l.costCodeId || !l.category) throw new BadRequestException(`Line ${n}: a project line needs a cost code and a category`);
       const code = codes.find((c) => c.id === l.costCodeId);

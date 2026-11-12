@@ -28,6 +28,7 @@ import { PlantController } from './operations/plant.controller';
 import { HseController } from './operations/hse.controller';
 import { PayrollController } from './payroll/payroll.controller';
 import { CrmController } from './crm/crm.controller';
+import { InventoryController } from './inventory/inventory.controller';
 
 @Global()
 @Module({})
@@ -70,6 +71,7 @@ export class AppModule {
         HseController,
         PayrollController,
         CrmController,
+        InventoryController,
       ],
       providers: [StorageService, LedgerService, PurchaseOrdersService],
     };

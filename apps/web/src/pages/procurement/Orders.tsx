@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, FileText, PackageCheck, Pencil, Plus, Send, ShoppingCart, Trash2, Undo2, XCircle } from 'lucide-react';
-import { api, type Me, type OrderLineInput, type Party, type Project, type PurchaseOrder } from '../../api';
+import { api, type Me, type OrderLineInput, type Party, type Project, type PurchaseOrder, type StockItem, type StoreRecord } from '../../api';
 import { useAsync } from '../../lib/useAsync';
 import { date, zar } from '../../lib/format';
 import { FormDialog, useAction } from '../../components/forms';
@@ -15,6 +15,13 @@ export function Orders({ me, suppliers, projects, accounts }: { me: Me; supplier
   const orders = useAsync(() => api.procurement.orders({ status: status || undefined }), [status]);
   const [editing, setEditing] = useState<PurchaseOrder | 'new' | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
+  const stock = useAsync(
+    () =>
+      me.user.role === 'viewer'
+        ? Promise.resolve({ items: [] as StockItem[], stores: [] as StoreRecord[] })
+        : Promise.all([api.inventory.items(), api.inventory.stores()]).then(([items, stores]) => ({ items, stores })),
+    [],
+  );
 
   return (
     <>
@@ -54,13 +61,13 @@ export function Orders({ me, suppliers, projects, accounts }: { me: Me; supplier
           </Table>
         )}
       </Card>
-      <OrderDialog order={editing} onClose={() => setEditing(null)} onSaved={(o) => { void orders.reload(); setViewing(o.id); }} suppliers={suppliers} projects={projects} accounts={accounts} />
-      <OrderDetail id={viewing} me={me} onClose={() => setViewing(null)} onChanged={() => void orders.reload()} onEdit={(o) => { setViewing(null); setEditing(o); }} />
+      <OrderDialog order={editing} onClose={() => setEditing(null)} onSaved={(o) => { void orders.reload(); setViewing(o.id); }} suppliers={suppliers} projects={projects} accounts={accounts} stockItems={stock.data?.items ?? []} />
+      <OrderDetail id={viewing} me={me} stores={(stock.data?.stores ?? []).filter((s) => s.isActive)} onClose={() => setViewing(null)} onChanged={() => void orders.reload()} onEdit={(o) => { setViewing(null); setEditing(o); }} />
     </>
   );
 }
 
-function OrderDialog({ order, onClose, onSaved, suppliers, projects, accounts }: { order: PurchaseOrder | 'new' | null; onClose: () => void; onSaved: (o: PurchaseOrder) => void; suppliers: Party[]; projects: Project[]; accounts: { id: string; code: string; name: string }[] }) {
+function OrderDialog({ order, onClose, onSaved, suppliers, projects, accounts, stockItems }: { order: PurchaseOrder | 'new' | null; onClose: () => void; onSaved: (o: PurchaseOrder) => void; suppliers: Party[]; projects: Project[]; accounts: { id: string; code: string; name: string }[]; stockItems: StockItem[] }) {
   const existing = order && order !== 'new' ? order : null;
   const [head, setHead] = useState({ supplierId: '', projectId: '', orderDate: today(), requiredBy: '', deliveryAddress: '', notes: '' });
   const [lines, setLines] = useState<OrderLineInput[]>([blankOrderLine()]);
@@ -72,7 +79,7 @@ function OrderDialog({ order, onClose, onSaved, suppliers, projects, accounts }:
       return;
     }
     setHead({ supplierId: order.supplierId, projectId: order.projectId ?? '', orderDate: order.orderDate, requiredBy: order.requiredBy ?? '', deliveryAddress: order.deliveryAddress ?? '', notes: order.notes });
-    setLines((order.lines ?? []).map((l) => ({ description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: l.unitPrice, vatRate: String(Number(l.vatRate)), projectId: l.projectId, costCodeId: l.costCodeId, category: l.category, accountId: l.accountId })));
+    setLines((order.lines ?? []).map((l) => ({ description: l.description, unit: l.unit, quantity: String(Number(l.quantity)), unitPrice: l.unitPrice, vatRate: String(Number(l.vatRate)), projectId: l.projectId, costCodeId: l.costCodeId, category: l.category, accountId: l.stockItemId ? null : l.accountId, stockItemId: l.stockItemId ?? null })));
   }, [order]);
 
   return (
@@ -104,7 +111,7 @@ function OrderDialog({ order, onClose, onSaved, suppliers, projects, accounts }:
               const projectId = e.target.value;
               setHead({ ...head, projectId });
               // Default empty lines to the chosen project.
-              setLines(lines.map((l) => (l.description || l.costCodeId ? l : { ...l, projectId: projectId || null, category: projectId ? 'material' : null, accountId: null })));
+              setLines(lines.map((l) => (l.description || l.costCodeId || l.stockItemId != null ? l : { ...l, projectId: projectId || null, category: projectId ? 'material' : null, accountId: null })));
             }}
           >
             <option value="">None</option>
@@ -113,13 +120,13 @@ function OrderDialog({ order, onClose, onSaved, suppliers, projects, accounts }:
         </Field>
         <Field label="Delivery address" className="sm:col-span-2"><Input value={head.deliveryAddress} onChange={(e) => setHead({ ...head, deliveryAddress: e.target.value })} maxLength={500} /></Field>
       </div>
-      <OrderLinesEditor lines={lines} onChange={setLines} projects={projects} accounts={accounts} />
+      <OrderLinesEditor lines={lines} onChange={setLines} projects={projects} accounts={accounts} stockItems={stockItems} />
       <Field label="Notes to supplier"><Textarea rows={2} value={head.notes} onChange={(e) => setHead({ ...head, notes: e.target.value })} maxLength={2000} /></Field>
     </FormDialog>
   );
 }
 
-function OrderDetail({ id, me, onClose, onChanged, onEdit }: { id: string | null; me: Me; onClose: () => void; onChanged: () => void; onEdit: (o: PurchaseOrder) => void }) {
+function OrderDetail({ id, me, stores, onClose, onChanged, onEdit }: { id: string | null; me: Me; stores: StoreRecord[]; onClose: () => void; onChanged: () => void; onEdit: (o: PurchaseOrder) => void }) {
   const [po, setPo] = useState<PurchaseOrder>();
   const [receiving, setReceiving] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
@@ -180,7 +187,7 @@ function OrderDetail({ id, me, onClose, onChanged, onEdit }: { id: string | null
               <tbody>
                 {po.lines?.map((l) => (
                   <Tr key={l.id}>
-                    <Td>{l.description}<div className="text-xs text-ink-3">{l.unit}</div></Td>
+                    <Td>{l.description}<div className="text-xs text-ink-3">{l.unit}{l.stockItemId ? ' · into stores' : ''}</div></Td>
                     <Td right>{Number(l.ordered)}</Td>
                     <Td right className={Number(l.outstanding) > 0 && Number(l.received) > 0 ? 'text-warning-ink' : undefined}>{Number(l.received)}</Td>
                     <Td right className="text-ink-2">{Number(l.invoiced)}</Td>
@@ -210,7 +217,7 @@ function OrderDetail({ id, me, onClose, onChanged, onEdit }: { id: string | null
             </div>
           )}
 
-          <ReceiveDialog po={receiving ? po : null} onClose={() => setReceiving(false)} onDone={update} />
+          <ReceiveDialog po={receiving ? po : null} stores={stores} onClose={() => setReceiving(false)} onDone={update} />
           <InvoiceDialog po={invoicing ? po : null} onClose={() => setInvoicing(false)} onDone={update} />
           <FormDialog
             open={closing !== null}
@@ -229,12 +236,13 @@ function OrderDetail({ id, me, onClose, onChanged, onEdit }: { id: string | null
   );
 }
 
-function ReceiveDialog({ po, onClose, onDone }: { po: PurchaseOrder | null; onClose: () => void; onDone: (po: PurchaseOrder) => void }) {
+function ReceiveDialog({ po, stores, onClose, onDone }: { po: PurchaseOrder | null; stores: StoreRecord[]; onClose: () => void; onDone: (po: PurchaseOrder) => void }) {
   const [qty, setQty] = useState<Record<string, string>>({});
-  const [head, setHead] = useState({ receivedOn: today(), deliveryNote: '' });
+  const [head, setHead] = useState({ receivedOn: today(), deliveryNote: '', storeId: '' });
+  const hasStock = Boolean(po?.lines?.some((l) => l.stockItemId));
   useEffect(() => {
     if (!po) return;
-    setHead({ receivedOn: today(), deliveryNote: '' });
+    setHead({ receivedOn: today(), deliveryNote: '', storeId: stores.find((s) => s.kind === 'central')?.id ?? stores[0]?.id ?? '' });
     setQty(Object.fromEntries((po.lines ?? []).map((l) => [l.id, String(Number(l.outstanding))])));
   }, [po]);
   return (
@@ -245,12 +253,20 @@ function ReceiveDialog({ po, onClose, onDone }: { po: PurchaseOrder | null; onCl
       description="Record what actually arrived. You cannot receive more than was ordered."
       submitLabel="Record delivery"
       onSubmit={async () =>
-        onDone(await api.procurement.receive(po!.id, { ...head, deliveryNote: head.deliveryNote || undefined, lines: Object.entries(qty).filter(([, q]) => Number(q) > 0).map(([poLineId, quantity]) => ({ poLineId, quantity })) }))
+        onDone(await api.procurement.receive(po!.id, { ...head, deliveryNote: head.deliveryNote || undefined, storeId: hasStock ? head.storeId : undefined, lines: Object.entries(qty).filter(([, q]) => Number(q) > 0).map(([poLineId, quantity]) => ({ poLineId, quantity })) }))
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Received on"><Input type="date" value={head.receivedOn} onChange={(e) => setHead({ ...head, receivedOn: e.target.value })} required /></Field>
         <Field label="Supplier delivery note no."><Input value={head.deliveryNote} onChange={(e) => setHead({ ...head, deliveryNote: e.target.value })} maxLength={60} /></Field>
+        {hasStock && (
+          <Field label="Receive stock lines into" hint="Stock goes into this store at the order price" className="sm:col-span-2">
+            <Select value={head.storeId} onChange={(e) => setHead({ ...head, storeId: e.target.value })} required>
+              <option value="">{stores.length ? 'Choose a store…' : 'Add a store under Procurement › Stores first'}</option>
+              {stores.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
+            </Select>
+          </Field>
+        )}
       </div>
       {po?.lines?.map((l) => (
         <div key={l.id} className="grid grid-cols-[1fr_8rem] items-center gap-3 text-sm">
