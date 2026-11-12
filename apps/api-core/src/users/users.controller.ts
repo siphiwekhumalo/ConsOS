@@ -21,7 +21,7 @@ import { ZodBodyPipe } from '../common/zod-body.pipe';
 import { APP_CONFIG, type AppConfig } from '../config';
 import type { Principal } from '../auth/auth.types';
 
-const ROLES = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance', 'viewer'] as const;
+const ROLES = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance', 'viewer', 'client'] as const;
 const Invite = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   fullName: z.string().trim().min(1).max(200),

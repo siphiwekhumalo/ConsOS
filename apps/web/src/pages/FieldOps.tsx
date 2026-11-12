@@ -9,7 +9,7 @@ import { Badge, Card, CardHeader, EmptyState, PageHeader, SampleChip, Select, Sk
 import { BarList, ChartCard, TrendChart } from '../components/charts';
 import { ActionCentreCard } from '../components/analytics';
 import { DiaryItem } from './projects/ProjectDetail';
-import { rfis } from '../demo/data';
+import { Queries } from './field/Queries';
 
 type Row = DiaryEntry & { project: Project };
 type Section = 'diaries' | 'rfis';
@@ -70,34 +70,7 @@ export function FieldOps({ me }: { me: Me }) {
         </Card>
       )}
 
-      {tab === 'rfis' && (
-        <Card padded={false}>
-          <div className="p-5 pb-4">
-            <CardHeader title="Requests for information & site instructions" subtitle="Consulting engineer correspondence with photo and document attachments" actions={<SampleChip />} />
-          </div>
-          <Table>
-            <thead>
-              <tr><Th>Ref</Th><Th>Subject</Th><Th>Addressed to</Th><Th>Raised</Th><Th>Status</Th></tr>
-            </thead>
-            <tbody>
-              {rfis.map((r) => (
-                <Tr key={r.no}>
-                  <Td mono className="text-ink-2">{r.no}</Td>
-                  <Td className="font-medium">{r.subject}</Td>
-                  <Td className="text-ink-2">{r.to}</Td>
-                  <Td className="text-ink-2">{r.raised}</Td>
-                  <Td>
-                    {r.overdue ? <StatusPill status="critical">Overdue</StatusPill> : r.status === 'open' ? <Badge tone="brand" dot>Open</Badge> : <StatusPill status="good">Actioned</StatusPill>}
-                  </Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
-          <div className="flex items-center gap-2 border-t border-line px-5 py-3 text-xs text-ink-3">
-            <ShieldAlert className="size-3.5" /> RFI tracking is a design preview with sample data; the site diaries are live.
-          </div>
-        </Card>
-      )}
+      {tab === 'rfis' && <Queries me={me} projects={data.data?.projects ?? []} />}
     </div>
   );
 }

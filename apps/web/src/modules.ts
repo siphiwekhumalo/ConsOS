@@ -16,6 +16,7 @@ import {
   FileOutput,
   FileQuestion,
   FileSearch,
+  Ruler,
   FileWarning,
   FolderKanban,
   Flag,
@@ -83,6 +84,7 @@ export interface NavGroup {
 const COMMERCIAL: Role[] = ['owner', 'admin', 'project_manager', 'finance'];
 const LEDGER: Role[] = ['owner', 'admin', 'finance'];
 const ADMINS: Role[] = ['owner', 'admin'];
+const MANAGERS: Role[] = ['owner', 'admin', 'project_manager'];
 const overview: NavSection = { id: '', label: 'Overview', icon: LayoutDashboard };
 
 /**
@@ -155,7 +157,10 @@ export const NAV_GROUPS: NavGroup[] = [
           { id: 'closed', label: 'Won and lost', icon: Award },
         ],
       },
-      { path: '/estimating', label: 'Estimating', icon: Calculator, module: 'mod_estimating', moduleNo: 4, roles: COMMERCIAL, live: false, description: 'Takeoffs, unit rates and BOQs', sections: [{ id: '', label: 'Rates & takeoffs (preview)', icon: Calculator }] },
+      {
+        path: '/estimating', label: 'Estimating', icon: Calculator, module: 'mod_estimating', moduleNo: 4, roles: COMMERCIAL, live: true, description: 'Unit-rate library, build-ups and takeoffs',
+        sections: [{ id: '', label: 'Rate library', icon: Calculator }, { id: 'takeoffs', label: 'Takeoffs', icon: Ruler }, { id: 'settings', label: 'Labour, overhead & regions', icon: Settings, roles: MANAGERS }],
+      },
       {
         path: '/finance', label: 'Finance & CVR', icon: Landmark, module: 'mod_finance', moduleNo: 3, roles: COMMERCIAL, live: true, description: 'Cost-value reconciliation, valuations and rules',
         sections: [
@@ -208,7 +213,10 @@ export const NAV_GROUPS: NavGroup[] = [
         path: '/agent', label: 'AI Operations Agent', icon: Bot, module: 'mod_ai', moduleNo: 10, roles: COMMERCIAL, live: true, description: 'Document intelligence and risk audits',
         sections: [overview, { id: 'risk-reviews', label: 'Diary risk reviews', icon: ShieldCheck }, { id: 'boq', label: 'BOQ extraction', icon: FileSearch }],
       },
-      { path: '/portal', label: 'Client Portal', icon: Eye, module: 'mod_portal', moduleNo: 9, roles: ['owner', 'admin', 'project_manager'], live: false, description: 'Owner progress views and sign-offs', sections: [{ id: '', label: 'Progress & sign-offs (preview)', icon: Eye }] },
+      {
+        path: '/portal', label: 'Client Portal', icon: Eye, module: 'mod_portal', moduleNo: 9, roles: [...MANAGERS, 'client'], live: true, description: 'What clients see: progress, programme, safety and sign-offs',
+        sections: [{ id: '', label: 'Projects', icon: Eye }, { id: 'access', label: 'Client access', icon: UserCog, roles: MANAGERS }],
+      },
       {
         path: '/admin', label: 'Administration', icon: Settings, module: null, roles: LEDGER, live: true, description: 'Audit trail, users and access',
         sections: [
@@ -223,7 +231,9 @@ export const NAV_GROUPS: NavGroup[] = [
 export const ALL_NAV = NAV_GROUPS.flatMap((g) => g.items);
 
 export function visibleGroups(active: ModuleId[], role: Role): NavGroup[] {
-  return NAV_GROUPS.map((g) => ({
+  // Client accounts are outsiders: the Client Portal is all they see.
+  const groups = role === 'client' ? NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.path === '/portal') })) : NAV_GROUPS;
+  return groups.map((g) => ({
     ...g,
     items: g.items
       .filter((i) => (i.module === null || active.includes(i.module)) && (!i.roles || i.roles.includes(role)))

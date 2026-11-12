@@ -20,6 +20,11 @@ export class AccessGuard implements CanActivate {
     const principal = ctx.switchToHttp().getRequest<{ principal: Principal }>().principal;
 
     const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(REQUIRED_ROLES, targets);
+    // Client users are outsiders: they reach only routes that name the client role
+    // explicitly. A route with no @Roles() is staff-only for them, never open.
+    if (principal.role === 'client' && !roles?.includes('client')) {
+      throw new ForbiddenException('Client accounts can only use the client portal');
+    }
     if (roles && !roles.includes(principal.role)) {
       throw new ForbiddenException('Your role does not permit this action');
     }

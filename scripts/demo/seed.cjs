@@ -85,6 +85,8 @@ const USERS = {
   pm2: { name: 'Priya Naidoo', role: 'project_manager' },
   foreman: { name: 'Thabo Mahlangu', role: 'site_foreman' },
   viewer: { name: 'Grace Mokoena', role: 'viewer' },
+  // An outside client: sees only the Client Portal for projects shared with them.
+  client: { name: 'Lerato Molefe', role: 'client' },
 };
 const emailOf = (k) => `${USERS[k].name.toLowerCase().replace(/[^a-z]+/g, '.')}@demo.constructos.test`;
 async function login(who) {
@@ -719,6 +721,57 @@ const step = (s) => console.log(`\n▸ ${s}`);
     await tx`update pm_tasks set completed_at = due_on + time '15:30' where status = 'done' and due_on is not null`;
   });
   await owner.end();
+
+  // ================================================================ RFIs, estimating, client portal
+  step('RFIs and site instructions, the rate library and a takeoff, and the client portal');
+  const rfi = async (kind, p, subject, party, raised, required, detail, answer) => {
+    const q = await api('foreman', 'POST', '/field/queries', { kind, projectId: p.id, subject, party, raisedOn: day(raised), requiredBy: required === null ? null : day(required), detail });
+    if (answer) await api('pm', 'POST', `/field/queries/${q.id}/answer`, { response: answer[0], respondedOn: day(answer[1]), costImpact: answer[2], timeImpactDays: answer[3] });
+    if (answer?.[4]) await api('pm', 'POST', `/field/queries/${q.id}/close`);
+  };
+  await rfi('rfi', tp, 'Insulation thickness on lines 2-118 to 2-124 not shown on the isometrics', 'Client project engineer', 30, 23, 'Isometric ISO-2-118 rev B shows no thickness for the 150 NB steam lines. Please confirm 75 mm or 100 mm mineral wool.', ['100 mm mineral wool with aluminium cladding, as per spec section 4.2.', 24, false, 0, true]);
+  await rfi('rfi', tp, 'Heat tracing to remain live during stripping?', 'Client E&I supervisor', 12, 5, 'Confirm whether heat tracing on PR2 will be isolated before stripping starts.', null);
+  await rfi('si', tp, 'Add removable insulation boxes to 14 control valves on PR2', 'Client project engineer', 9, null, 'Site instruction SI-14: provide removable boxes to all control valves on PR2 for maintenance access.', ['Not in the BOQ: 14 boxes at R3 850 each plus two days of crew time.', 8, true, 2, false]);
+  await rfi('rfi', vr, 'Nozzle repair scope on tank T1', 'Client maintenance manager', 14, 7, 'Corroded nozzle flanges found on T1 under the old cladding. Who repairs them before we re-clad?', ['Contractor to replace 6 flanges under a variation; client to supply gaskets.', 9, true, 4, false]);
+  await rfi('rfi', mp, 'Hold point for lagging thickness inspection', 'Client QA engineer', 6, 2, 'Request the QA hold point inspection for the drum and headers.', null);
+
+  await api('pm', 'PATCH', '/estimating/settings', { labourRate: '195.00', overheadPct: '12.00', profitPct: '11.00' });
+  const RATES = [
+    ['INS-MW50', 'Mineral wool pipe section 50 mm, up to 150 NB', 'm', 'insulation', '0.35', '96.00', '5', '6.00', '0'],
+    ['INS-MW75', 'Mineral wool pipe section 75 mm, 150–300 NB', 'm', 'insulation', '0.55', '168.00', '5', '8.00', '0'],
+    ['INS-MW100', 'Mineral wool slab 100 mm on vessels and ducts', 'm2', 'insulation', '0.80', '210.00', '7', '10.00', '0'],
+    ['INS-HTB', 'High-temperature blanket 2 × 50 mm, supply and fix', 'm2', 'insulation', '1.10', '420.00', '8', '12.00', '0'],
+    ['INS-BOX', 'Removable valve insulation box', 'no', 'insulation', '4.00', '1450.00', '0', '0', '0'],
+    ['CLD-AL08', 'Aluminium cladding 0.8 mm on pipework', 'm2', 'cladding', '0.75', '185.00', '10', '6.00', '0'],
+    ['CLD-SS04', 'Stainless steel cladding 0.4 mm', 'm2', 'cladding', '0.95', '410.00', '10', '6.00', '0'],
+    ['CLD-BAND', 'Stainless steel banding and seals', 'm', 'cladding', '0.05', '14.00', '5', '0', '0'],
+    ['SCF-TUBE', 'Tube-and-fitting scaffold, erect and dismantle', 'm3', 'scaffolding', '0.28', '0', '0', '22.00', '0'],
+    ['SCF-HIRE', 'Scaffold hire per week', 'm3/wk', 'scaffolding', '0', '0', '0', '6.50', '0'],
+    ['ACC-RA', 'Rope access insulation team per day', 'day', 'access', '0', '0', '0', '0', '14500.00'],
+    ['PRE-EST', 'Site establishment and de-establishment', 'sum', 'preliminaries', '24', '18000.00', '0', '9000.00', '0'],
+  ];
+  const rate = {};
+  for (const [code, description, unit, category, labourHours, materialCost, wastePct, plantCost, subcontractCost] of RATES) {
+    rate[code] = await api('pm', 'POST', '/estimating/rates', { code, description, unit, category, labourHours, materialCost, wastePct, plantCost, subcontractCost });
+  }
+  const est = await api('pm', 'POST', '/estimates', { ref: 'JCE-2611', title: 'Smelter off-gas duct re-insulation', clientName: clients[0].name });
+  const takeoff = async (title, drawingRef, region, lines, priceIt) => {
+    const t = await api('pm', 'POST', '/estimating/takeoffs', { estimateId: est.id, title, drawingRef, region });
+    for (const [code, location, quantity] of lines) await api('pm', 'POST', `/estimating/takeoffs/${t.id}/lines`, { rateItemId: rate[code].id, location, quantity });
+    if (priceIt) await api('pm', 'POST', `/estimating/takeoffs/${t.id}/price`);
+  };
+  await takeoff('Off-gas duct, sections A to C', 'DUCT-GA-001 rev D', 'Limpopo', [['INS-MW100', 'Section A', '420'], ['INS-MW100', 'Section B', '380'], ['CLD-AL08', 'Sections A–B', '800'], ['SCF-TUBE', 'Access to A–C', '1250'], ['SCF-HIRE', '10 weeks', '12500'], ['PRE-EST', 'Site', '1']], true);
+  await takeoff('Off-gas duct, section D and stack', 'DUCT-GA-002 rev A', 'Limpopo', [['INS-HTB', 'Section D', '240'], ['ACC-RA', 'Stack', '12']], false);
+
+  // The client sees two projects; one milestone accepted, one waiting for their sign-off.
+  const clientUser = (await api('owner', 'GET', '/users')).find((u) => u.role === 'client');
+  for (const p of [tp, mp]) await api('pm', 'POST', '/portal/access', { userId: clientUser.id, projectId: p.id });
+  for (const p of [tp, mp]) {
+    const ms = await api('pm', 'GET', `/pm/milestones?projectId=${p.id}`);
+    const done = ms.find((m) => m.completedOn);
+    if (done) await api('pm', 'POST', `/portal/milestones/${done.id}/request-signoff`);
+    if (done && p === mp) await api('client', 'POST', `/portal/milestones/${done.id}/signoff`, { decision: 'accepted', comment: 'Scaffold and access inspected with our outage manager. Accepted.' });
+  }
 
   // ================================================================ done
   const portfolio = await api('finance', 'GET', '/controls/portfolio');
