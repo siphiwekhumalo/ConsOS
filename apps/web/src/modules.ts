@@ -11,17 +11,19 @@ import {
   ClipboardCheck,
   ClipboardList,
   Clock,
-  Columns3,
   FileInput,
   FileOutput,
   FileQuestion,
   FileSearch,
   FileWarning,
   FolderKanban,
+  Flag,
   FunctionSquare,
+  GanttChart,
   HardHat,
-  Inbox,
+  KanbanSquare,
   LayoutDashboard,
+  ListTodo,
   Landmark,
   ListChecks,
   MessageSquareQuote,
@@ -52,6 +54,8 @@ export interface NavSection {
   icon: LucideIcon;
   /** Narrower than the module's roles, when only some users may open this section. */
   roles?: Role[];
+  /** A page that lives elsewhere (Administration groups /audit and /settings/users). */
+  path?: string;
 }
 
 export interface NavItem {
@@ -95,6 +99,25 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
+    label: 'Delivery',
+    items: [
+      {
+        path: '/pm', label: 'Project Management', icon: KanbanSquare, module: 'mod_commercial', moduleNo: 0, roles: [...COMMERCIAL, 'site_foreman'], live: true, description: 'Kanban board, schedule, milestones, risks, meetings and workload',
+        sections: [
+          overview,
+          { id: 'board', label: 'Board', icon: KanbanSquare },
+          { id: 'tasks', label: 'Tasks', icon: ListTodo },
+          { id: 'schedule', label: 'Schedule', icon: GanttChart },
+          { id: 'milestones', label: 'Milestones', icon: Flag },
+          { id: 'risks', label: 'Risks & issues', icon: ShieldAlert },
+          { id: 'meetings', label: 'Meetings', icon: CalendarDays },
+          { id: 'workload', label: 'Workload', icon: Users },
+          { id: 'estimates', label: 'Estimates & baselines', icon: Calculator, roles: COMMERCIAL },
+        ],
+      },
+    ],
+  },
+  {
     label: 'Operations',
     items: [
       {
@@ -122,10 +145,6 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Commercial',
     items: [
       {
-        path: '/commercial', label: 'Commercial Intake', icon: Inbox, module: 'mod_commercial', moduleNo: 0, roles: COMMERCIAL, live: true, description: 'Client JCE intake, scoping and baseline lock',
-        sections: [overview, { id: 'board', label: 'Estimate board', icon: Columns3 }],
-      },
-      {
         path: '/crm', label: 'CRM & Bids', icon: BriefcaseBusiness, module: 'mod_crm', moduleNo: 2, roles: COMMERCIAL, live: true, description: 'Clients, tender pipeline and follow-ups',
         sections: [
           overview,
@@ -135,7 +154,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { id: 'closed', label: 'Won and lost', icon: Award },
         ],
       },
-      { path: '/estimating', label: 'Estimating', icon: Calculator, module: 'mod_estimating', moduleNo: 4, roles: COMMERCIAL, live: false, description: 'Takeoffs, unit rates and BOQs' },
+      { path: '/estimating', label: 'Estimating', icon: Calculator, module: 'mod_estimating', moduleNo: 4, roles: COMMERCIAL, live: false, description: 'Takeoffs, unit rates and BOQs', sections: [{ id: '', label: 'Rates & takeoffs (preview)', icon: Calculator }] },
       {
         path: '/finance', label: 'Finance & CVR', icon: Landmark, module: 'mod_finance', moduleNo: 3, roles: COMMERCIAL, live: true, description: 'Cost-value reconciliation, valuations and rules',
         sections: [
@@ -187,9 +206,14 @@ export const NAV_GROUPS: NavGroup[] = [
         path: '/agent', label: 'AI Operations Agent', icon: Bot, module: 'mod_ai', moduleNo: 10, roles: COMMERCIAL, live: true, description: 'Document intelligence and risk audits',
         sections: [overview, { id: 'risk-reviews', label: 'Diary risk reviews', icon: ShieldCheck }, { id: 'boq', label: 'BOQ extraction', icon: FileSearch }],
       },
-      { path: '/portal', label: 'Client Portal', icon: Eye, module: 'mod_portal', moduleNo: 9, roles: ['owner', 'admin', 'project_manager'], live: false, description: 'Owner progress views and sign-offs' },
-      { path: '/audit', label: 'Audit Trail', icon: ScrollText, module: null, roles: LEDGER, live: true, description: 'Tamper-evident ledger' },
-      { path: '/settings/users', label: 'Users & access', icon: UserCog, module: null, roles: ADMINS, live: true, description: 'Invite people and manage roles' },
+      { path: '/portal', label: 'Client Portal', icon: Eye, module: 'mod_portal', moduleNo: 9, roles: ['owner', 'admin', 'project_manager'], live: false, description: 'Owner progress views and sign-offs', sections: [{ id: '', label: 'Progress & sign-offs (preview)', icon: Eye }] },
+      {
+        path: '/admin', label: 'Administration', icon: Settings, module: null, roles: LEDGER, live: true, description: 'Audit trail, users and access',
+        sections: [
+          { id: 'audit', label: 'Audit trail', icon: ScrollText, path: '/audit' },
+          { id: 'users', label: 'Users & access', icon: UserCog, path: '/settings/users', roles: ADMINS },
+        ],
+      },
     ],
   },
 ];
@@ -205,6 +229,10 @@ export function visibleGroups(active: ModuleId[], role: Role): NavGroup[] {
   })).filter((g) => g.items.length > 0);
 }
 
-export const sectionPath = (item: Pick<NavItem, 'path'>, s: NavSection) => (s.id ? `${item.path}/${s.id}` : item.path);
+export const sectionPath = (item: Pick<NavItem, 'path'>, s: NavSection) => s.path ?? (s.id ? `${item.path}/${s.id}` : item.path);
+
+/** Every URL a user may open from the menu: module pages and pages grouped under a module (Administration). */
+export const allowedPaths = (groups: NavGroup[]) =>
+  new Set(groups.flatMap((g) => g.items.flatMap((i) => [i.path, ...(i.sections ?? []).filter((s) => s.path).map((s) => s.path!)])));
 
 export const SECURITY_ICON = ShieldCheck;

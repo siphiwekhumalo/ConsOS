@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactElement } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router';
 import { api, ApiError, SESSION_EXPIRED, session, tokenSecondsLeft, type Me } from './api';
-import { visibleGroups } from './modules';
+import { allowedPaths, visibleGroups } from './modules';
 import { AppShell, Logo } from './components/shell/AppShell';
 import { Login } from './pages/Login';
 import { Skeleton } from './components/ui';
@@ -24,11 +24,15 @@ const Procurement = page(() => import('./pages/procurement/Procurement'), 'Procu
 const Fleet = page(() => import('./pages/operations/Fleet'), 'Fleet');
 const Hse = page(() => import('./pages/operations/Hse'), 'Hse');
 const Portal = page(() => import('./pages/modules/Portal'), 'Portal');
-const Pipeline = page(() => import('./pages/commercial/Pipeline'), 'Pipeline');
-const CommercialOverview = page(() => import('./pages/commercial/CommercialOverview'), 'CommercialOverview');
+const ProjectManagement = page(() => import('./pages/pm/ProjectManagement'), 'ProjectManagement');
 const Users = page(() => import('./pages/settings/Users'), 'Users');
 const AcceptInvite = page(() => import('./pages/AcceptInvite'), 'AcceptInvite');
 const EstimateDetail = page(() => import('./pages/commercial/EstimateDetail'), 'EstimateDetail');
+
+function LegacyEstimate() {
+  const { estimateId } = useParams();
+  return <Navigate to={`/pm/estimates/${estimateId}`} replace />;
+}
 
 function PageFallback() {
   return (
@@ -116,7 +120,7 @@ export function App() {
   if (!me) return <Login notice={notice} onLoggedIn={() => { setNotice(null); void loadMe(); }} />;
 
   const groups = visibleGroups(me.modules, me.user.role);
-  const allowed = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
+  const allowed = allowedPaths(groups);
   const guard = (path: string, el: ReactElement) => (allowed.has(path) ? el : <Navigate to="/" replace />);
 
   return (
@@ -135,9 +139,11 @@ export function App() {
         <Route path="/projects" element={<Projects me={me} />} />
         <Route path="/projects/:projectId" element={<ProjectDetail me={me} />} />
         {/* Module pages take an optional section: /finance is the module dashboard, /finance/payables a page of it. */}
-        <Route path="/commercial" element={guard('/commercial', <CommercialOverview me={me} />)} />
-        <Route path="/commercial/board" element={guard('/commercial', <Pipeline me={me} />)} />
-        <Route path="/commercial/:estimateId" element={guard('/commercial', <EstimateDetail me={me} />)} />
+        <Route path="/pm/estimates/:estimateId" element={guard('/pm', <EstimateDetail me={me} />)} />
+        <Route path="/pm/:section?" element={guard('/pm', <ProjectManagement me={me} />)} />
+        {/* Commercial Intake became Project Management; old links still land on the estimates. */}
+        <Route path="/commercial" element={<Navigate to="/pm/estimates" replace />} />
+        <Route path="/commercial/:estimateId" element={<LegacyEstimate />} />
         <Route path="/field/:section?" element={guard('/field', <FieldOps me={me} />)} />
         <Route path="/hse/:section?" element={guard('/hse', <Hse me={me} />)} />
         <Route path="/fleet/:section?" element={guard('/fleet', <Fleet me={me} />)} />

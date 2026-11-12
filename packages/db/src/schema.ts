@@ -8,11 +8,13 @@ import {
   boolean,
   customType,
   date,
+  doublePrecision,
   integer,
   jsonb,
   numeric,
   pgEnum,
   pgTable,
+  smallint,
   text,
   timestamp,
   uuid,
@@ -1190,3 +1192,94 @@ export type User = typeof users.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type NewProject = typeof projects.$inferInsert;
 export type UserRole = (typeof userRole.enumValues)[number];
+
+// ---------------------------------------------------------------- project management (0014)
+
+export type PmChecklistItem = { id: string; text: string; done: boolean };
+export const pmTaskStatus = pgEnum('pm_task_status', ['backlog', 'todo', 'in_progress', 'review', 'done']);
+export const pmPriority = pgEnum('pm_priority', ['low', 'medium', 'high', 'urgent']);
+
+export const pmMilestones = pgTable('pm_milestones', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  dueOn: date('due_on').notNull(),
+  completedOn: date('completed_on'),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export const pmMeetings = pgTable('pm_meetings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  title: text('title').notNull(),
+  heldOn: date('held_on').notNull(),
+  kind: text('kind').notNull().default('progress'),
+  attendees: text('attendees').notNull().default(''),
+  notes: text('notes').notNull().default(''),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export const pmTasks = pgTable('pm_tasks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  taskNo: integer('task_no').notNull(),
+  projectId: uuid('project_id').notNull(),
+  milestoneId: uuid('milestone_id'),
+  meetingId: uuid('meeting_id'),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  status: pmTaskStatus('status').notNull().default('todo'),
+  priority: pmPriority('priority').notNull().default('medium'),
+  assigneeId: uuid('assignee_id'),
+  startOn: date('start_on'),
+  dueOn: date('due_on'),
+  estimateHours: numeric('estimate_hours', { precision: 8, scale: 2 }),
+  labels: text('labels').array().notNull().default([]),
+  checklist: jsonb('checklist').$type<PmChecklistItem[]>().notNull().default([]),
+  dependsOn: uuid('depends_on').array().notNull().default([]),
+  position: doublePrecision('position').notNull().default(0),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export const pmTaskComments = pgTable('pm_task_comments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  taskId: uuid('task_id').notNull(),
+  authorId: uuid('author_id').notNull(),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pmRisks = pgTable('pm_risks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  riskNo: integer('risk_no').notNull(),
+  projectId: uuid('project_id').notNull(),
+  kind: text('kind').notNull().default('risk'),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  category: text('category').notNull().default('other'),
+  likelihood: smallint('likelihood').notNull(),
+  impact: smallint('impact').notNull(),
+  score: smallint('score'),
+  ownerId: uuid('owner_id'),
+  mitigation: text('mitigation').notNull().default(''),
+  status: text('status').notNull().default('open'),
+  reviewOn: date('review_on'),
+  closedOn: date('closed_on'),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export type PmTask = typeof pmTasks.$inferSelect;
+export type PmTaskStatus = (typeof pmTaskStatus.enumValues)[number];
+export type PmPriority = (typeof pmPriority.enumValues)[number];
+export type PmMilestone = typeof pmMilestones.$inferSelect;
+export type PmRisk = typeof pmRisks.$inferSelect;

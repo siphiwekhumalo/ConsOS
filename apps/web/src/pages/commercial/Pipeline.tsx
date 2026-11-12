@@ -4,8 +4,7 @@ import { AlertTriangle, ArrowRight, Ban, FileSearch, Inbox, Lock, Plus, Search, 
 import { api, type EstimateHeader, type EstimateStage, type Me } from '../../api';
 import { useAsync } from '../../lib/useAsync';
 import { num, relative, zarCompact } from '../../lib/format';
-import { Alert, Badge, Button, Dialog, EmptyState, Field, Input, PageHeader, Skeleton, cx, errorMessage } from '../../components/ui';
-import { CommercialTabs } from './CommercialOverview';
+import { Alert, Badge, Button, Dialog, EmptyState, Field, Input, Skeleton, cx, errorMessage } from '../../components/ui';
 import { LockDialog } from './EstimateDetail';
 import { EDIT_ROLES, STAGES, canMove } from './stages';
 
@@ -63,14 +62,15 @@ export function Pipeline({ me }: { me: Me }) {
 
   return (
     <div>
-      <PageHeader
-        title="Commercial Intake"
-        description="Every client Job Card Estimate passes through here: standardised, technically scoped, compared line by line against internal takeoffs, approved by the client and frozen as the project baseline before any work starts."
-        eyebrow={<PhaseRail active={0} />}
-        actions={EDIT_ROLES.includes(me.user.role) && <Button icon={Plus} onClick={() => setCreating(true)}>New estimate</Button>}
-      />
-
-      <CommercialTabs value="board" />
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-ink">Estimates and baselines</h2>
+          <p className="max-w-3xl text-[13px] text-ink-2">
+            Every client Job Card Estimate is standardised, technically scoped, compared line by line against internal takeoffs, approved by the client and frozen as the project baseline before any work starts.
+          </p>
+        </div>
+        {EDIT_ROLES.includes(me.user.role) && <Button icon={Plus} onClick={() => setCreating(true)}>New estimate</Button>}
+      </div>
       <p className="mb-4 text-[13px] text-ink-2">
         {data ? `${num(open.length)} open estimates worth ${zarCompact(pipelineValue)} · ${num(flagged)} with flags · ${zarCompact(leakage)} margin leakage at risk` : <Skeleton className="h-4 w-80" />}
       </p>
@@ -127,7 +127,7 @@ export function Pipeline({ me }: { me: Me }) {
                       setDragging(null);
                       setOver(null);
                     }}
-                    onOpen={() => navigate(`/commercial/${e.id}`)}
+                    onOpen={() => navigate(`/pm/estimates/${e.id}`)}
                   />
                 ))}
                 {data && cards.length === 0 && <div className="rounded-lg border border-dashed border-line px-3 py-6 text-center text-xs text-ink-3">Nothing here</div>}
@@ -148,7 +148,7 @@ export function Pipeline({ me }: { me: Me }) {
       <NewEstimateDialog
         open={creating}
         onClose={() => setCreating(false)}
-        onCreated={(id) => navigate(`/commercial/${id}`)}
+        onCreated={(id) => navigate(`/pm/estimates/${id}`)}
       />
       {locking && (
         <LockDialog

@@ -78,8 +78,8 @@ export function EstimateDetail({ me }: { me: Me }) {
 
   return (
     <div>
-      <Link to="/commercial" className="mb-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-3 hover:text-ink">
-        <ArrowLeft className="size-4" /> Commercial Intake
+      <Link to="/pm/estimates" className="mb-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-3 hover:text-ink">
+        <ArrowLeft className="size-4" /> Estimates and baselines
       </Link>
 
       <div className="mb-5 flex flex-wrap items-start justify-between gap-4">

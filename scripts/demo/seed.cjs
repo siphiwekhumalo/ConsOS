@@ -559,6 +559,120 @@ const step = (s) => console.log(`\n▸ ${s}`);
   await api('pm', 'POST', `/projects/${tp.id}/costs`, { costCodeId: tp.codes['1.5'], entryDate: day(190), category: 'overhead', description: 'Site office and ablution hire (6 months)', amount: '96000.00', reference: 'Contract SO-11' });
   await api('pm', 'POST', `/projects/${vr.id}/costs`, { costCodeId: vr.codes['2.4'], entryDate: day(125), category: 'overhead', description: 'Site induction and medicals', amount: '38500.00' });
 
+  // ================================================================ project management
+  step('Project management: milestones, the Kanban board, risks and meetings');
+  const people = await api('pm', 'GET', '/pm/people');
+  const who = (k) => people.find((u) => u.fullName === USERS[k].name).id;
+  // Days are "days ago": positive is past, negative is future.
+  // Task: [title, milestone, status, assignee, start, due, hours, priority, labels, checklist, depends-on]
+  const boards = [
+    {
+      p: tp, lead: 'pm',
+      milestones: [['Mobilisation and site establishment', 70], ['Pipe rack insulation complete', -12], ['Cladding, inspection and handover', -45]],
+      tasks: [
+        ['Site induction and permits for all crews', 0, 'done', 'foreman', 80, 75, 16, 'high', ['safety'], [], []],
+        ['Set up laydown area and site store', 0, 'done', 'foreman', 78, 72, 24, 'medium', [], [], []],
+        ['Scaffold design approval for pipe rack 2', 1, 'done', 'pm', 60, 50, 12, 'high', ['scaffold'], [], []],
+        ['Erect scaffold to pipe rack 2, level 2', 1, 'done', 'foreman', 50, 38, 80, 'high', ['scaffold'], [], [2]],
+        ['Strip old lagging on PR2', 1, 'review', 'foreman', 38, 20, 60, 'medium', [], ['Asbestos-free certificate on file', 'Waste skip ordered', 'Area barricaded and signed'], [3]],
+        ['Insulate PR2 lines with 50 mm mineral wool', 1, 'in_progress', 'foreman', 20, -5, 120, 'high', ['insulation'], ['Lines 2-101 to 2-118', 'Lines 2-119 to 2-140', 'Valve boxes'], [3]],
+        ['Heat-trace check with client E&I before close-up', 1, 'todo', 'pm', null, -8, 6, 'high', ['client'], [], [5]],
+        ['Order aluminium cladding sheets', 2, 'todo', 'pm', null, 5, 4, 'urgent', ['procurement'], [], []],
+        ['Clad PR2 and seal joints', 2, 'backlog', 'foreman', -10, -40, 90, 'medium', ['cladding'], [], [5]],
+        ['QC inspection and test plan sign-off', 2, 'backlog', 'pm', null, -42, 8, 'medium', ['quality'], [], [8]],
+      ],
+      risks: [
+        ['risk', 'Late scaffold handover delays insulation', 'programme', 4, 3, 'pm', 'mitigating', 'Second scaffold crew booked for PR3; daily handover checks with the scaffold supervisor.', -7],
+        ['risk', 'Heat tracing damaged while stripping old lagging', 'technical', 2, 4, 'foreman', 'open', 'Client E&I to isolate and mark heat-trace runs before stripping starts.', 3],
+        ['issue', 'Aluminium cladding lead time is six weeks', 'supply_chain', 5, 3, 'pm', 'open', 'Order now from Thermal Supplies; ask for part delivery for PR2 first.', -3],
+      ],
+      meeting: ['Weekly progress meeting no. 6', 7, 'progress', 'Client project engineer, Ayanda Nkosi, Thabo Mahlangu, scaffold supervisor', 'PR2 scaffold handed over late on day 38. Stripping nearly complete; insulation under way on the first run of lines. Cladding lead time is the main programme risk.', [['Confirm heat-trace isolation with client E&I', 'pm', -3, 'high'], ['Expedite the cladding order', 'pm', -2, 'urgent']]],
+      comments: [[4, 'foreman', 'Asbestos-free certificate received from the client; stripping can continue on the east side.'], [5, 'pm', 'Please photograph each valve box before closing up for the QC pack.']],
+      signOff: [0],
+    },
+    {
+      p: vr, lead: 'pm2',
+      milestones: [['Access and scaffolding to tanks T1 to T3', 30], ['Cladding replacement T1 to T3', -20], ['Handover and as-built pack', -60]],
+      tasks: [
+        ['Scaffold tanks T1 and T2', 0, 'done', 'foreman', 70, 50, 120, 'high', ['scaffold'], [], []],
+        ['Scaffold tank T3', 0, 'in_progress', 'foreman', 45, 28, 60, 'high', ['scaffold'], ['Base plates on T3 bund', 'Lifts 1 to 4', 'Scaff-tag inspection'], []],
+        ['Remove damaged cladding on T1', 1, 'done', 'foreman', 40, 30, 40, 'medium', ['cladding'], [], [0]],
+        ['Install new cladding on T1', 1, 'in_progress', 'foreman', 28, -6, 90, 'high', ['cladding'], ['Shell courses 1 to 3', 'Shell courses 4 to 6', 'Roof flashing'], [2]],
+        ['Remove and replace cladding on T2', 1, 'todo', 'foreman', -5, -15, 120, 'medium', ['cladding'], [], [0]],
+        ['Weekly hot-work permit renewal', 1, 'todo', 'pm2', null, 2, 2, 'high', ['safety'], [], []],
+        ['Price variation VO-02 for extra tank nozzles', 1, 'review', 'pm2', 10, 4, 6, 'medium', ['commercial'], [], []],
+        ['Compile as-built drawings', 2, 'backlog', 'pm2', null, -55, 16, 'low', ['handover'], [], []],
+      ],
+      risks: [
+        ['risk', 'Wind stops work at height on tank roofs', 'safety', 4, 4, 'foreman', 'open', 'Stop work above 40 km/h measured at the roof; schedule roof work for mornings.', -2],
+        ['risk', 'Client delays hot-work permits', 'client', 3, 3, 'pm2', 'mitigating', 'Permit requests submitted 48 hours ahead; weekly permit meeting with the client SHE officer.', 5],
+        ['issue', 'Corroded nozzle flanges found on T1', 'technical', 5, 2, 'pm2', 'open', 'Raised with client; priced as variation VO-02.', -10],
+      ],
+      meeting: ['Client site meeting: tank T3 access', 10, 'client', 'Client maintenance manager, Priya Naidoo, Thabo Mahlangu', 'T3 bund floor uneven; scaffold design needs revising before lifts 3 and 4. Client to confirm nozzle repair scope by Friday.', [['Submit revised scaffold design for T3', 'pm2', 1, 'high'], ['Confirm nozzle repair scope with client', 'pm2', 3, 'medium']]],
+      comments: [[1, 'foreman', 'Lift 3 delayed: waiting on the revised scaffold design for the bund.'], [6, 'pm2', 'Sent to the client QS for review.']],
+      signOff: [],
+    },
+    {
+      p: mp, lead: 'pm',
+      milestones: [['Outage start: scaffold and access', 20], ['Boiler lagging 50% complete', -5], ['Outage return to service', -30]],
+      tasks: [
+        ['Outage readiness review with client', 0, 'done', 'pm', 35, 30, 4, 'high', ['client'], [], []],
+        ['Scaffold boiler front and side walls', 0, 'done', 'foreman', 30, 22, 160, 'urgent', ['scaffold'], [], [0]],
+        ['Night-shift roster for lagging crews', 1, 'done', 'pm', 22, 20, 3, 'medium', [], [], []],
+        ['Lag boiler drum and headers', 1, 'in_progress', 'foreman', 20, -3, 200, 'urgent', ['insulation', 'night shift'], ['Drum', 'Front headers', 'Rear headers', 'Downcomers'], [1]],
+        ['Inspect lagging thickness at QC hold point', 1, 'todo', 'pm', null, -4, 8, 'high', ['quality'], [], [3]],
+        ['Replace burnt-out cladding on economiser', 2, 'todo', 'foreman', -2, -20, 80, 'medium', ['cladding'], [], []],
+        ['Crane lift plan for economiser panels', 2, 'todo', 'pm', null, 1, 6, 'urgent', ['lifting'], [], []],
+        ['Demobilise scaffold after outage', 2, 'backlog', 'foreman', -25, -28, 60, 'medium', ['scaffold'], [], [3]],
+      ],
+      risks: [
+        ['risk', 'Outage window extended at our cost', 'commercial', 3, 5, 'pm', 'open', 'Daily progress against the outage programme; second crew on standby.', -1],
+        ['risk', 'Fatigue on 12-hour night shifts', 'safety', 3, 4, 'foreman', 'mitigating', 'Shift length capped at 12 hours with two breaks; supervisor fitness checks.', 2],
+        ['risk', 'Scaffold material shortage', 'supply_chain', 2, 3, 'pm', 'closed', 'Additional tube and fittings delivered from the yard.', null],
+      ],
+      meeting: ['Daily outage coordination', 1, 'site', 'Client outage manager, Ayanda Nkosi, Thabo Mahlangu, crane contractor', 'Drum lagging about 60% complete. Economiser cladding damage worse than surveyed. Crane needed on day 24.', [['Add a second lagging crew on night shift', 'pm', -2, 'urgent'], ['Book the crane for the economiser lift', 'pm', -1, 'high']]],
+      comments: [[3, 'foreman', 'Drum done. Front headers about half way; rear headers start tonight.'], [3, 'pm', 'Good progress. Hold point inspection booked for when the headers are done.']],
+      signOff: [0],
+    },
+  ];
+  for (const b of boards) {
+    const ms = [];
+    for (const [name, due] of b.milestones) ms.push(await api(b.lead, 'POST', '/pm/milestones', { projectId: b.p.id, name, dueOn: day(due) }));
+    const ids = [];
+    for (const [title, m, status, assignee, start, due, hours, priority, labels, checklist, deps] of b.tasks) {
+      const t = await api(b.lead, 'POST', '/pm/tasks', {
+        projectId: b.p.id,
+        title,
+        milestoneId: ms[m].id,
+        status,
+        priority,
+        assigneeId: who(assignee),
+        startOn: start === null ? null : day(start),
+        dueOn: day(due),
+        estimateHours: String(hours),
+        labels,
+        checklist: checklist.map((text, i) => ({ id: `c${i}`, text, done: status === 'done' || (status !== 'todo' && status !== 'backlog' && i < checklist.length - 1) })),
+        dependsOn: deps.map((d) => ids[d]),
+      });
+      ids.push(t.id);
+    }
+    for (const [i, author, body] of b.comments) await api(author, 'POST', `/pm/tasks/${ids[i]}/comments`, { body });
+    for (const i of b.signOff) await api(b.lead, 'POST', `/pm/milestones/${ms[i].id}/complete`, { completedOn: day(b.milestones[i][1]) });
+    for (const [kind, title, category, likelihood, impact, owner, status, mitigation, review] of b.risks) {
+      const r = await api(b.lead, 'POST', '/pm/risks', { projectId: b.p.id, kind, title, category, likelihood, impact, ownerId: who(owner), mitigation, reviewOn: review === null ? null : day(review) });
+      if (status !== 'open') await api(b.lead, 'PATCH', `/pm/risks/${r.id}`, { status });
+    }
+    const [title, held, kind, attendees, notes, actions] = b.meeting;
+    await api(b.lead, 'POST', '/pm/meetings', { projectId: b.p.id, title, heldOn: day(held), kind, attendees, notes, actions: actions.map(([t, a, due, priority]) => ({ title: t, assigneeId: who(a), dueOn: day(due), priority })) });
+  }
+  // The API stamps completion "now"; in the story these tasks were finished on their due dates.
+  const owner = postgres(OWNER_URL, { max: 1, onnotice: () => {} });
+  await owner.begin(async (tx) => {
+    await tx`select set_config('app.current_tenant', ${tenant}, true)`;
+    await tx`update pm_tasks set completed_at = due_on + time '15:30' where status = 'done' and due_on is not null`;
+  });
+  await owner.end();
+
   // ================================================================ done
   const portfolio = await api('finance', 'GET', '/controls/portfolio');
   const tb = await api('finance', 'GET', '/finance/reports/trial-balance');

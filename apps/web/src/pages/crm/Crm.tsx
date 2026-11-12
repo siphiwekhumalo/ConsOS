@@ -347,7 +347,7 @@ function OppDetail({ id, me, accounts, onClose, onChanged }: { id: string | null
             <div><dt className="text-xs text-ink-3">Closes</dt><dd>{o.closingAt ? dateTime(o.closingAt) : '—'}</dd></div>
             <div><dt className="text-xs text-ink-3">Requirements</dt><dd>{[o.cidbGradeRequired && `CIDB ${o.cidbGradeRequired}`, o.bbbeeLevelRequired && `B-BBEE L${o.bbbeeLevelRequired}`].filter(Boolean).join(' · ') || '—'}</dd></div>
           </dl>
-          {o.estimate && <p>Estimate <Link className="font-medium text-brand hover:underline" to={`/commercial/${o.estimate.id}`}>{o.estimate.ref}</Link> · {sentence(o.estimate.stage)}</p>}
+          {o.estimate && <p>Estimate <Link className="font-medium text-brand hover:underline" to={`/pm/estimates/${o.estimate.id}`}>{o.estimate.ref}</Link> · {sentence(o.estimate.stage)}</p>}
           {o.project && <p>Became project <Link className="font-medium text-brand hover:underline" to={`/projects/${o.project.id}`}>{o.project.code} · {o.project.name}</Link></p>}
           {(o.closeReason || o.competitor) && <Alert tone={o.stage === 'won' ? 'good' : 'info'}>{[o.closeReason, o.competitor && `Won by ${o.competitor}`].filter(Boolean).join(' · ')}</Alert>}
           {o.description && <p className="whitespace-pre-wrap text-ink-2">{o.description}</p>}

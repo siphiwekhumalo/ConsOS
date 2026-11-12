@@ -551,6 +551,113 @@ export interface StockMovement {
 export interface ReorderRow { itemId: string; sku: string; name: string; unit: string; onHand: string; reorderLevel: string; suggestedOrder: string }
 export type StockLines = { itemId: string; quantity: string }[];
 
+// ------------------------------------------------------------------ project management
+
+export type TaskStatus = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
+export type Priority = 'low' | 'medium' | 'high' | 'urgent';
+export interface ChecklistItem { id: string; text: string; done: boolean }
+export interface PmTask {
+  id: string;
+  taskNo: number;
+  ref: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  milestoneId: string | null;
+  milestoneName: string | null;
+  meetingId: string | null;
+  title: string;
+  description: string;
+  status: TaskStatus;
+  priority: Priority;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  startOn: string | null;
+  dueOn: string | null;
+  estimateHours: string | null;
+  labels: string[];
+  checklist: ChecklistItem[];
+  dependsOn: string[];
+  position: number;
+  completedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  overdue: boolean;
+  checklistDone: number;
+  checklistTotal: number;
+  blockedBy: string[];
+}
+export interface PmTaskDetail extends PmTask {
+  comments: { id: string; body: string; createdAt: string; authorName: string }[];
+  dependencies: { id: string; ref: string; title: string; status: TaskStatus }[];
+}
+export interface PmTaskInput {
+  title?: string;
+  description?: string;
+  milestoneId?: string | null;
+  priority?: Priority;
+  assigneeId?: string | null;
+  startOn?: string | null;
+  dueOn?: string | null;
+  estimateHours?: string | null;
+  labels?: string[];
+  checklist?: ChecklistItem[];
+  dependsOn?: string[];
+}
+export type MilestoneState = 'complete' | 'late' | 'at_risk' | 'on_track';
+export interface PmMilestone {
+  id: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  name: string;
+  description: string;
+  dueOn: string;
+  completedOn: string | null;
+  tasks: number;
+  done: number;
+  progress: number;
+  state: MilestoneState;
+}
+export type RiskCategory = 'safety' | 'commercial' | 'programme' | 'technical' | 'client' | 'supply_chain' | 'environmental' | 'other';
+export interface PmRisk {
+  id: string;
+  ref: string;
+  projectId: string;
+  projectCode: string;
+  kind: 'risk' | 'issue';
+  title: string;
+  description: string;
+  category: RiskCategory;
+  likelihood: number;
+  impact: number;
+  score: number;
+  band: 'low' | 'medium' | 'high';
+  ownerId: string | null;
+  ownerName: string | null;
+  mitigation: string;
+  status: 'open' | 'mitigating' | 'closed';
+  reviewOn: string | null;
+  reviewDue: boolean;
+  closedOn: string | null;
+}
+export type RiskInput = { kind?: 'risk' | 'issue'; title: string; description?: string; category?: RiskCategory; likelihood: number; impact: number; ownerId?: string | null; mitigation?: string; reviewOn?: string | null };
+export type MeetingKind = 'progress' | 'site' | 'client' | 'design' | 'safety' | 'other';
+export interface PmMeeting { id: string; projectId: string; projectCode: string; title: string; heldOn: string; kind: MeetingKind; attendees: string; notes: string; actions: number; openActions: number }
+export type Rag = 'green' | 'amber' | 'red';
+export interface PmDashboard {
+  counts: { total: number; open: number; overdue: number; dueThisWeek: number; blocked: number; unassigned: number; doneLast30: number };
+  byStatus: { status: TaskStatus; count: number }[];
+  byPriority: { priority: Priority; count: number }[];
+  overdue: PmTask[];
+  upcomingMilestones: { id: string; projectId: string; projectCode: string; name: string; dueOn: string; state: MilestoneState }[];
+  health: { project: { id: string; code: string; name: string; status: string }; tasks: number; done: number; progress: number; overdue: number; openRisks: number; nextMilestone: { name: string; dueOn: string; state: MilestoneState } | null; rag: Rag; reasons: string[] }[];
+  risks: { open: number; high: number; issues: number; heatMap: number[][] };
+  workload: { assigneeId: string | null; name: string; open: number; overdue: number; hours: number }[];
+  throughput: { week: string; done: number }[];
+}
+export interface PmWorkload { weeks: string[]; capacityPerWeek: number; people: { id: string; fullName: string; role: Role; openTasks: number; hours: number[] }[]; unassigned: number }
+
 // ------------------------------------------------------------------ analytics
 
 export interface TrendMonth {
@@ -1393,6 +1500,32 @@ export const api = {
     certify: (id: string, certId: string, body: { invoiceNo?: string; invoiceDate?: string }) => post<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}/certify`, body),
 
     bbbee: (from?: string, to?: string) => request<BbbeeReport>(`/api/v1/procurement/reports/bbbee${qs({ from, to })}`),
+  },
+
+  pm: {
+    people: () => request<{ id: string; fullName: string; role: Role }[]>('/api/v1/pm/people'),
+    dashboard: (projectId?: string) => request<PmDashboard>(`/api/v1/pm/dashboard${qs({ projectId })}`),
+    tasks: (q: { projectId?: string; assigneeId?: string; mine?: boolean } = {}) =>
+      request<PmTask[]>(`/api/v1/pm/tasks${qs({ projectId: q.projectId, assigneeId: q.assigneeId, mine: q.mine ? 'true' : undefined })}`),
+    task: (id: string) => request<PmTaskDetail>(`/api/v1/pm/tasks/${id}`),
+    addTask: (body: PmTaskInput & { title: string; projectId: string; status?: TaskStatus }) => post<PmTaskDetail>('/api/v1/pm/tasks', body),
+    updateTask: (id: string, body: PmTaskInput) => patch<PmTaskDetail>(`/api/v1/pm/tasks/${id}`, body),
+    moveTask: (id: string, body: { status: TaskStatus; beforeId?: string | null; afterId?: string | null }) => post<PmTaskDetail>(`/api/v1/pm/tasks/${id}/move`, body),
+    deleteTask: (id: string) => request<{ deleted: true }>(`/api/v1/pm/tasks/${id}`, { method: 'DELETE' }),
+    comment: (id: string, body: string) => post<PmTaskDetail>(`/api/v1/pm/tasks/${id}/comments`, { body }),
+    milestones: (projectId?: string) => request<PmMilestone[]>(`/api/v1/pm/milestones${qs({ projectId })}`),
+    addMilestone: (body: { projectId: string; name: string; description?: string; dueOn: string }) => post<PmMilestone>('/api/v1/pm/milestones', body),
+    updateMilestone: (id: string, body: { name?: string; description?: string; dueOn?: string }) => patch<PmMilestone>(`/api/v1/pm/milestones/${id}`, body),
+    completeMilestone: (id: string, completedOn: string) => post<PmMilestone>(`/api/v1/pm/milestones/${id}/complete`, { completedOn }),
+    deleteMilestone: (id: string) => request<{ deleted: true }>(`/api/v1/pm/milestones/${id}`, { method: 'DELETE' }),
+    risks: (projectId?: string) => request<{ risks: PmRisk[]; heatMap: number[][] }>(`/api/v1/pm/risks${qs({ projectId })}`),
+    addRisk: (body: RiskInput & { projectId: string }) => post<PmRisk>('/api/v1/pm/risks', body),
+    updateRisk: (id: string, body: Partial<RiskInput> & { status?: PmRisk['status'] }) => patch<PmRisk>(`/api/v1/pm/risks/${id}`, body),
+    meetings: (projectId?: string) => request<PmMeeting[]>(`/api/v1/pm/meetings${qs({ projectId })}`),
+    meeting: (id: string) => request<PmMeeting & { actionItems: PmTask[] }>(`/api/v1/pm/meetings/${id}`),
+    addMeeting: (body: { projectId: string; title: string; heldOn: string; kind?: MeetingKind; attendees?: string; notes?: string; actions?: { title: string; assigneeId?: string | null; dueOn?: string | null; priority?: Priority }[] }) =>
+      post<PmMeeting>('/api/v1/pm/meetings', body),
+    workload: (weeks = 6) => request<PmWorkload>(`/api/v1/pm/workload${qs({ weeks: String(weeks) })}`),
   },
 
   analytics: {

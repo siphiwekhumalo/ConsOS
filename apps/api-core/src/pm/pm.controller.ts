@@ -1,0 +1,578 @@
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import { appendAudit, schema, type PmTask, type Tx, type UserRole } from '@constructos/db';
+import { DatabaseService } from '../database/database.module';
+import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { ZodBodyPipe } from '../common/zod-body.pipe';
+import type { Principal } from '../auth/auth.types';
+import { LedgerService, ledgerError } from '../ledger/ledger.service';
+import {
+  NEEDS_DEPENDENCIES,
+  STATUSES,
+  blockers,
+  createsCycle,
+  heatMap,
+  milestoneState,
+  positionBetween,
+  projectHealth,
+  riskBand,
+  riskRef,
+  taskRef,
+  throughput,
+  workload,
+  type DepTask,
+  type TaskStatus,
+} from './calc';
+
+const T = schema.pmTasks;
+const M = schema.pmMilestones;
+const R = schema.pmRisks;
+const MT = schema.pmMeetings;
+const C = schema.pmTaskComments;
+const U = schema.users;
+const P = schema.projects;
+
+const PM_ROLES: UserRole[] = ['owner', 'admin', 'project_manager', 'finance', 'site_foreman'];
+const MANAGERS: UserRole[] = ['owner', 'admin', 'project_manager'];
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date as YYYY-MM-DD');
+const hours = z.string().regex(/^\d{1,6}(\.\d{1,2})?$/, 'hours as a decimal string');
+const today = () => new Date().toISOString().slice(0, 10);
+
+const Checklist = z.array(z.object({ id: z.string().min(1).max(40), text: z.string().trim().min(1).max(300), done: z.boolean() })).max(50);
+const TaskFields = z.object({
+  title: z.string().trim().min(1).max(300),
+  description: z.string().max(10000).optional(),
+  milestoneId: z.string().uuid().nullable().optional(),
+  priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+  assigneeId: z.string().uuid().nullable().optional(),
+  startOn: isoDate.nullable().optional(),
+  dueOn: isoDate.nullable().optional(),
+  estimateHours: hours.nullable().optional(),
+  labels: z.array(z.string().trim().min(1).max(30)).max(10).optional(),
+  checklist: Checklist.optional(),
+  dependsOn: z.array(z.string().uuid()).max(20).optional(),
+});
+const NewTask = TaskFields.extend({ projectId: z.string().uuid(), status: z.enum(['backlog', 'todo', 'in_progress', 'review', 'done']).optional() });
+const Move = z.object({ status: z.enum(['backlog', 'todo', 'in_progress', 'review', 'done']), beforeId: z.string().uuid().nullable().optional(), afterId: z.string().uuid().nullable().optional() });
+const Comment = z.object({ body: z.string().trim().min(1).max(4000) });
+const MilestoneBody = z.object({ projectId: z.string().uuid(), name: z.string().trim().min(1).max(200), description: z.string().max(4000).optional(), dueOn: isoDate });
+const RiskBody = z.object({
+  projectId: z.string().uuid(),
+  kind: z.enum(['risk', 'issue']).optional(),
+  title: z.string().trim().min(1).max(300),
+  description: z.string().max(4000).optional(),
+  category: z.enum(['safety', 'commercial', 'programme', 'technical', 'client', 'supply_chain', 'environmental', 'other']).optional(),
+  likelihood: z.number().int().min(1).max(5),
+  impact: z.number().int().min(1).max(5),
+  ownerId: z.string().uuid().nullable().optional(),
+  mitigation: z.string().max(4000).optional(),
+  reviewOn: isoDate.nullable().optional(),
+});
+const RiskUpdate = RiskBody.omit({ projectId: true }).partial().extend({ status: z.enum(['open', 'mitigating', 'closed']).optional() });
+const MeetingBody = z.object({
+  projectId: z.string().uuid(),
+  title: z.string().trim().min(1).max(200),
+  heldOn: isoDate,
+  kind: z.enum(['progress', 'site', 'client', 'design', 'safety', 'other']).optional(),
+  attendees: z.string().max(2000).optional(),
+  notes: z.string().max(20000).optional(),
+  actions: z.array(z.object({ title: z.string().trim().min(1).max(300), assigneeId: z.string().uuid().nullable().optional(), dueOn: isoDate.nullable().optional(), priority: z.enum(['low', 'medium', 'high', 'urgent']).optional() })).max(50).optional(),
+});
+
+type TaskRow = PmTask & { projectCode: string; projectName: string; assigneeName: string | null; milestoneName: string | null };
+
+/**
+ * Project management: tasks on a Kanban board, milestones, the schedule, a
+ * risk and issue register, meetings with actions, and team workload.
+ * Everyone in a project role works tasks; only managers delete or sign off.
+ */
+@Controller('pm')
+@RequiresModule('mod_commercial')
+@Roles(...PM_ROLES)
+export class PmController {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly ledger: LedgerService,
+  ) {}
+
+  // ================================================================ people
+
+  /** Who work can be assigned to. */
+  @Get('people')
+  people(@CurrentUser() p: Principal) {
+    return this.db.forTenant(p.tenantId, (tx) =>
+      tx.select({ id: U.id, fullName: U.fullName, role: U.role }).from(U).where(eq(U.isActive, true)).orderBy(asc(U.fullName)),
+    );
+  }
+
+  // ================================================================ tasks
+
+  @Get('tasks')
+  tasks(@CurrentUser() p: Principal, @Query('projectId') projectId?: string, @Query('assigneeId') assigneeId?: string, @Query('mine') mine?: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const rows = await this.loadTasks(tx, and(projectId ? eq(T.projectId, projectId) : undefined, assigneeId ? eq(T.assigneeId, assigneeId) : undefined, mine === 'true' ? eq(T.assigneeId, p.userId) : undefined));
+      return this.decorate(tx, rows);
+    });
+  }
+
+  @Get('tasks/:id')
+  task(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.forTenant(p.tenantId, (tx) => this.detail(tx, id));
+  }
+
+  @Post('tasks')
+  async addTask(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(NewTask)) body: z.infer<typeof NewTask>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        const status = body.status ?? 'todo';
+        await this.checkDeps(tx, null, body.projectId, body.dependsOn ?? [], status);
+        const [last] = await tx.select({ pos: sql<number>`max(${T.position})` }).from(T).where(eq(T.status, status));
+        const taskNo = await this.ledger.nextNo(tx, 'pm_task');
+        const [t] = await tx
+          .insert(T)
+          .values({ ...this.fields(body), title: body.title, tenantId: p.tenantId, taskNo, projectId: body.projectId, status, position: positionBetween(last?.pos ?? null, null), createdBy: p.userId })
+          .returning();
+        await this.audit(tx, p, 'pm_task.created', t!.id, { task: taskRef(taskNo), title: body.title, projectId: body.projectId, assigneeId: body.assigneeId ?? null });
+        return this.detail(tx, t!.id);
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
+  }
+
+  @Patch('tasks/:id')
+  async updateTask(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(TaskFields.partial())) body: Partial<z.infer<typeof TaskFields>>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        const t = await this.mayWork(tx, p, id);
+        if (body.dependsOn) await this.checkDeps(tx, id, t.projectId, body.dependsOn, t.status);
+        await tx.update(T).set(this.fields(body)).where(eq(T.id, id));
+        await this.audit(tx, p, 'pm_task.updated', id, { task: taskRef(t.taskNo), changes: Object.keys(body) });
+        return this.detail(tx, id);
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
+  }
+
+  /** Drag on the board: a new column and a place between two cards. */
+  @Post('tasks/:id/move')
+  async move(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Move)) body: z.infer<typeof Move>) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const t = await this.mayWork(tx, p, id);
+      if (NEEDS_DEPENDENCIES.includes(body.status)) {
+        const waiting = await this.waitingOn(tx, t.dependsOn);
+        if (waiting.length) throw new BadRequestException(`Waiting on ${waiting.map((w) => taskRef(w.taskNo)).join(', ')}: finish ${waiting.length === 1 ? 'it' : 'them'} first`);
+      }
+      const near = [body.beforeId, body.afterId].filter((x): x is string => Boolean(x));
+      const neighbours = near.length ? await tx.select({ id: T.id, position: T.position }).from(T).where(inArray(T.id, near)) : [];
+      const pos = (nid?: string | null) => (nid ? (neighbours.find((n) => n.id === nid)?.position ?? null) : null);
+      let position = positionBetween(pos(body.beforeId), pos(body.afterId));
+      if (!body.beforeId && !body.afterId) {
+        const [last] = await tx.select({ pos: sql<number>`max(${T.position})` }).from(T).where(eq(T.status, body.status));
+        position = positionBetween(last?.pos ?? null, null);
+      }
+      await tx.update(T).set({ status: body.status, position }).where(eq(T.id, id));
+      if (t.status !== body.status) await this.audit(tx, p, 'pm_task.moved', id, { task: taskRef(t.taskNo), from: t.status, to: body.status });
+      return this.detail(tx, id);
+    });
+  }
+
+  @Delete('tasks/:id')
+  @Roles(...MANAGERS)
+  async deleteTask(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [t] = await tx.select().from(T).where(eq(T.id, id));
+      if (!t) throw new NotFoundException('Task not found');
+      const dependants = await tx.select({ taskNo: T.taskNo }).from(T).where(sql`${id} = ANY (${T.dependsOn})`);
+      if (dependants.length) throw new BadRequestException(`${dependants.map((d) => taskRef(d.taskNo)).join(', ')} depend on this task; remove the dependency first`);
+      await tx.delete(T).where(eq(T.id, id));
+      await this.audit(tx, p, 'pm_task.deleted', id, { task: taskRef(t.taskNo), title: t.title });
+      return { deleted: true };
+    });
+  }
+
+  @Post('tasks/:id/comments')
+  async comment(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Comment)) body: z.infer<typeof Comment>) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [t] = await tx.select({ id: T.id }).from(T).where(eq(T.id, id));
+      if (!t) throw new NotFoundException('Task not found');
+      await tx.insert(C).values({ tenantId: p.tenantId, taskId: id, authorId: p.userId, body: body.body });
+      return this.detail(tx, id);
+    });
+  }
+
+  // ================================================================ milestones
+
+  @Get('milestones')
+  milestones(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [ms, tasks] = await Promise.all([
+        tx.select({ m: M, projectCode: P.code, projectName: P.name }).from(M).innerJoin(P, eq(P.id, M.projectId)).where(projectId ? eq(M.projectId, projectId) : undefined).orderBy(asc(M.dueOn)),
+        tx.select({ milestoneId: T.milestoneId, status: T.status, dueOn: T.dueOn }).from(T).where(sql`${T.milestoneId} is not null`),
+      ]);
+      const t = today();
+      return ms.map(({ m, projectCode, projectName }) => {
+        const mine = tasks.filter((x) => x.milestoneId === m.id);
+        const done = mine.filter((x) => x.status === 'done').length;
+        return { ...m, projectCode, projectName, tasks: mine.length, done, progress: mine.length ? Math.round((done / mine.length) * 100) : 0, state: milestoneState(m, mine, t) };
+      });
+    });
+  }
+
+  @Post('milestones')
+  @Roles(...MANAGERS)
+  async addMilestone(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(MilestoneBody)) body: z.infer<typeof MilestoneBody>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        const [m] = await tx.insert(M).values({ ...body, description: body.description ?? '', tenantId: p.tenantId, createdBy: p.userId }).returning();
+        await this.audit(tx, p, 'pm_milestone.created', m!.id, { name: body.name, dueOn: body.dueOn, projectId: body.projectId });
+        return m;
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
+  }
+
+  @Patch('milestones/:id')
+  @Roles(...MANAGERS)
+  async updateMilestone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(MilestoneBody.omit({ projectId: true }).partial())) body: Partial<z.infer<typeof MilestoneBody>>) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [m] = await tx.update(M).set(body).where(eq(M.id, id)).returning();
+      if (!m) throw new NotFoundException('Milestone not found');
+      await this.audit(tx, p, 'pm_milestone.updated', id, { changes: body });
+      return m;
+    });
+  }
+
+  /** Sign a milestone off. Its tasks must all be done. */
+  @Post('milestones/:id/complete')
+  @Roles(...MANAGERS)
+  async completeMilestone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(z.object({ completedOn: isoDate }))) body: { completedOn: string }) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const open = await tx.select({ taskNo: T.taskNo }).from(T).where(and(eq(T.milestoneId, id), sql`${T.status} <> 'done'`));
+      if (open.length) throw new BadRequestException(`${open.length} task${open.length === 1 ? ' is' : 's are'} still open: ${open.slice(0, 5).map((o) => taskRef(o.taskNo)).join(', ')}`);
+      const [m] = await tx.update(M).set({ completedOn: body.completedOn }).where(eq(M.id, id)).returning();
+      if (!m) throw new NotFoundException('Milestone not found');
+      await this.audit(tx, p, 'pm_milestone.completed', id, { name: m.name, completedOn: body.completedOn });
+      return m;
+    });
+  }
+
+  @Delete('milestones/:id')
+  @Roles(...MANAGERS)
+  async deleteMilestone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [m] = await tx.delete(M).where(eq(M.id, id)).returning();
+      if (!m) throw new NotFoundException('Milestone not found');
+      await this.audit(tx, p, 'pm_milestone.deleted', id, { name: m.name });
+      return { deleted: true };
+    });
+  }
+
+  // ================================================================ risks and issues
+
+  @Get('risks')
+  risks(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const rows = await tx
+        .select({ r: R, projectCode: P.code, ownerName: U.fullName })
+        .from(R)
+        .innerJoin(P, eq(P.id, R.projectId))
+        .leftJoin(U, eq(U.id, R.ownerId))
+        .where(projectId ? eq(R.projectId, projectId) : undefined)
+        .orderBy(desc(R.score), asc(R.riskNo));
+      const list = rows.map(({ r, projectCode, ownerName }) => ({ ...r, ref: riskRef(r.riskNo), projectCode, ownerName, band: riskBand(r.score ?? r.likelihood * r.impact), reviewDue: Boolean(r.reviewOn && r.reviewOn <= today() && r.status !== 'closed') }));
+      return { risks: list, heatMap: heatMap(list) };
+    });
+  }
+
+  @Post('risks')
+  async addRisk(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(RiskBody)) body: z.infer<typeof RiskBody>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        const riskNo = await this.ledger.nextNo(tx, 'pm_risk');
+        const [r] = await tx.insert(R).values({ ...body, tenantId: p.tenantId, riskNo, createdBy: p.userId }).returning();
+        await this.audit(tx, p, 'pm_risk.raised', r!.id, { risk: riskRef(riskNo), kind: r!.kind, title: body.title, score: body.likelihood * body.impact });
+        return r;
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
+  }
+
+  @Patch('risks/:id')
+  async updateRisk(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(RiskUpdate)) body: z.infer<typeof RiskUpdate>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        if (body.status === 'closed' && !MANAGERS.includes(p.role)) throw new ForbiddenException('Only a project manager can close a risk or issue');
+        const closedOn = body.status === undefined ? undefined : body.status === 'closed' ? today() : null;
+        const [r] = await tx.update(R).set({ ...body, ...(closedOn !== undefined ? { closedOn } : {}) }).where(eq(R.id, id)).returning();
+        if (!r) throw new NotFoundException('Risk not found');
+        await this.audit(tx, p, 'pm_risk.updated', id, { risk: riskRef(r.riskNo), changes: body });
+        return r;
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
+  }
+
+  // ================================================================ meetings
+
+  @Get('meetings')
+  meetings(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [rows, actions] = await Promise.all([
+        tx.select({ m: MT, projectCode: P.code }).from(MT).innerJoin(P, eq(P.id, MT.projectId)).where(projectId ? eq(MT.projectId, projectId) : undefined).orderBy(desc(MT.heldOn)),
+        tx.select({ meetingId: T.meetingId, status: T.status }).from(T).where(sql`${T.meetingId} is not null`),
+      ]);
+      return rows.map(({ m, projectCode }) => {
+        const mine = actions.filter((a) => a.meetingId === m.id);
+        return { ...m, projectCode, actions: mine.length, openActions: mine.filter((a) => a.status !== 'done').length };
+      });
+    });
+  }
+
+  @Get('meetings/:id')
+  meeting(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [row] = await tx.select({ m: MT, projectCode: P.code }).from(MT).innerJoin(P, eq(P.id, MT.projectId)).where(eq(MT.id, id));
+      if (!row) throw new NotFoundException('Meeting not found');
+      const actions = await this.decorate(tx, await this.loadTasks(tx, eq(T.meetingId, id)));
+      return { ...row.m, projectCode: row.projectCode, actionItems: actions };
+    });
+  }
+
+  /** Minutes, with each action item created as a task on the board. */
+  @Post('meetings')
+  async addMeeting(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(MeetingBody)) body: z.infer<typeof MeetingBody>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        const { actions = [], ...m } = body;
+        const [meeting] = await tx.insert(MT).values({ ...m, tenantId: p.tenantId, createdBy: p.userId }).returning();
+        const [last] = await tx.select({ pos: sql<number>`max(${T.position})` }).from(T).where(eq(T.status, 'todo'));
+        let pos = last?.pos ?? null;
+        for (const a of actions) {
+          pos = positionBetween(pos, null);
+          const taskNo = await this.ledger.nextNo(tx, 'pm_task');
+          await tx.insert(T).values({
+            tenantId: p.tenantId,
+            taskNo,
+            projectId: body.projectId,
+            meetingId: meeting!.id,
+            title: a.title,
+            description: `Action from ${body.title} (${body.heldOn}).`,
+            priority: a.priority ?? 'medium',
+            assigneeId: a.assigneeId ?? null,
+            dueOn: a.dueOn ?? null,
+            status: 'todo',
+            position: pos,
+            labels: ['meeting action'],
+            createdBy: p.userId,
+          });
+        }
+        await this.audit(tx, p, 'pm_meeting.recorded', meeting!.id, { title: body.title, heldOn: body.heldOn, actions: actions.length });
+        return meeting;
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
+  }
+
+  @Patch('meetings/:id')
+  async updateMeeting(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(MeetingBody.omit({ projectId: true, actions: true }).partial())) body: Partial<z.infer<typeof MeetingBody>>) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [m] = await tx.update(MT).set(body).where(eq(MT.id, id)).returning();
+      if (!m) throw new NotFoundException('Meeting not found');
+      return m;
+    });
+  }
+
+  // ================================================================ dashboard and workload
+
+  @Get('dashboard')
+  dashboard(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const t = today();
+      const scope = projectId ? eq(T.projectId, projectId) : undefined;
+      const [tasks, ms, risks, projects, people] = await Promise.all([
+        this.decorate(tx, await this.loadTasks(tx, scope)),
+        tx.select().from(M).where(projectId ? eq(M.projectId, projectId) : undefined),
+        tx.select().from(R).where(projectId ? eq(R.projectId, projectId) : undefined),
+        tx.select({ id: P.id, code: P.code, name: P.name, status: P.status }).from(P).where(projectId ? eq(P.id, projectId) : undefined).orderBy(asc(P.code)),
+        tx.select({ id: U.id, fullName: U.fullName }).from(U),
+      ]);
+      const open = tasks.filter((x) => x.status !== 'done');
+      const overdue = open.filter((x) => x.overdue);
+      const weekEnd = new Date(Date.parse(`${t}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
+      const msWithState = ms.map((m) => ({ ...m, state: milestoneState(m, tasks.filter((x) => x.milestoneId === m.id), t) }));
+
+      const health = projects
+        .filter((pr) => pr.status !== 'final_account' && pr.status !== 'closed')
+        .map((pr) => {
+          const pt = tasks.filter((x) => x.projectId === pr.id);
+          const pOpen = pt.filter((x) => x.status !== 'done');
+          const pms = msWithState.filter((m) => m.projectId === pr.id);
+          const pr_risks = risks.filter((r) => r.projectId === pr.id && r.status !== 'closed');
+          const next = pms.filter((m) => !m.completedOn).sort((a, b) => a.dueOn.localeCompare(b.dueOn))[0];
+          return {
+            project: pr,
+            tasks: pt.length,
+            done: pt.length - pOpen.length,
+            progress: pt.length ? Math.round(((pt.length - pOpen.length) / pt.length) * 100) : 0,
+            overdue: pOpen.filter((x) => x.overdue).length,
+            openRisks: pr_risks.length,
+            nextMilestone: next ? { name: next.name, dueOn: next.dueOn, state: next.state } : null,
+            ...projectHealth({
+              openTasks: pOpen.length,
+              overdueTasks: pOpen.filter((x) => x.overdue).length,
+              lateMilestones: pms.filter((m) => m.state === 'late').length,
+              atRiskMilestones: pms.filter((m) => m.state === 'at_risk').length,
+              topRiskScore: Math.max(0, ...pr_risks.map((r) => r.score ?? r.likelihood * r.impact)),
+            }),
+          };
+        });
+
+      const byAssignee = new Map<string, { open: number; overdue: number; hours: number }>();
+      for (const x of open) {
+        const k = x.assigneeId ?? 'unassigned';
+        const row = byAssignee.get(k) ?? { open: 0, overdue: 0, hours: 0 };
+        row.open += 1;
+        if (x.overdue) row.overdue += 1;
+        row.hours += Number(x.estimateHours ?? 0);
+        byAssignee.set(k, row);
+      }
+      return {
+        counts: {
+          total: tasks.length,
+          open: open.length,
+          overdue: overdue.length,
+          dueThisWeek: open.filter((x) => x.dueOn && x.dueOn >= t && x.dueOn <= weekEnd).length,
+          blocked: open.filter((x) => x.blockedBy.length > 0).length,
+          unassigned: open.filter((x) => !x.assigneeId).length,
+          doneLast30: tasks.filter((x) => x.completedAt && x.completedAt.toISOString().slice(0, 10) >= new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)).length,
+        },
+        byStatus: STATUSES.map((s) => ({ status: s, count: tasks.filter((x) => x.status === s).length })),
+        byPriority: (['urgent', 'high', 'medium', 'low'] as const).map((pr) => ({ priority: pr, count: open.filter((x) => x.priority === pr).length })),
+        overdue: overdue.sort((a, b) => (a.dueOn ?? '').localeCompare(b.dueOn ?? '')).slice(0, 8),
+        upcomingMilestones: msWithState.filter((m) => !m.completedOn).sort((a, b) => a.dueOn.localeCompare(b.dueOn)).slice(0, 6).map((m) => ({ ...m, projectCode: projects.find((x) => x.id === m.projectId)?.code ?? '' })),
+        health,
+        risks: { open: risks.filter((r) => r.status !== 'closed').length, high: risks.filter((r) => r.status !== 'closed' && (r.score ?? 0) >= 15).length, issues: risks.filter((r) => r.status !== 'closed' && r.kind === 'issue').length, heatMap: heatMap(risks) },
+        workload: [...byAssignee].map(([id, v]) => ({ assigneeId: id === 'unassigned' ? null : id, name: id === 'unassigned' ? 'Unassigned' : (people.find((u) => u.id === id)?.fullName ?? 'Unknown'), ...v })).sort((a, b) => b.open - a.open),
+        throughput: throughput(tasks.filter((x) => x.completedAt).map((x) => x.completedAt!.toISOString().slice(0, 10)), t, 8),
+      };
+    });
+  }
+
+  @Get('workload')
+  workloadReport(@CurrentUser() p: Principal, @Query('weeks') weeksParam?: string) {
+    const weeks = Math.min(Math.max(Number(weeksParam ?? 6) || 6, 2), 12);
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [tasks, people] = await Promise.all([
+        tx.select({ assigneeId: T.assigneeId, status: T.status, startOn: T.startOn, dueOn: T.dueOn, estimateHours: T.estimateHours }).from(T).where(sql`${T.status} <> 'done'`),
+        tx.select({ id: U.id, fullName: U.fullName, role: U.role }).from(U).where(eq(U.isActive, true)),
+      ]);
+      const w = workload(tasks, today(), weeks);
+      const openCount = (id: string) => tasks.filter((x) => x.assigneeId === id).length;
+      return {
+        weeks: w.weeks,
+        capacityPerWeek: 40,
+        people: people
+          .map((u) => ({ ...u, openTasks: openCount(u.id), hours: w.byAssignee.find((b) => b.assigneeId === u.id)?.hours ?? Array.from({ length: weeks }, () => 0) }))
+          .filter((u) => u.openTasks > 0 || MANAGERS.includes(u.role) || u.role === 'site_foreman')
+          .sort((a, b) => b.openTasks - a.openTasks),
+        unassigned: tasks.filter((x) => !x.assigneeId).length,
+      };
+    });
+  }
+
+  // ================================================================ helpers
+
+  private fields(b: Partial<z.infer<typeof TaskFields>>) {
+    const out: Partial<typeof T.$inferInsert> = {};
+    if (b.title !== undefined) out.title = b.title;
+    if (b.description !== undefined) out.description = b.description;
+    if (b.milestoneId !== undefined) out.milestoneId = b.milestoneId;
+    if (b.priority !== undefined) out.priority = b.priority;
+    if (b.assigneeId !== undefined) out.assigneeId = b.assigneeId;
+    if (b.startOn !== undefined) out.startOn = b.startOn;
+    if (b.dueOn !== undefined) out.dueOn = b.dueOn;
+    if (b.estimateHours !== undefined) out.estimateHours = b.estimateHours;
+    if (b.labels !== undefined) out.labels = b.labels;
+    if (b.checklist !== undefined) out.checklist = b.checklist;
+    if (b.dependsOn !== undefined) out.dependsOn = [...new Set(b.dependsOn)];
+    return out;
+  }
+
+  private loadTasks(tx: Tx, where?: ReturnType<typeof and>) {
+    return tx
+      .select({ t: T, projectCode: P.code, projectName: P.name, assigneeName: U.fullName, milestoneName: M.name })
+      .from(T)
+      .innerJoin(P, eq(P.id, T.projectId))
+      .leftJoin(U, eq(U.id, T.assigneeId))
+      .leftJoin(M, eq(M.id, T.milestoneId))
+      .where(where)
+      .orderBy(asc(T.status), asc(T.position))
+      .then((rows) => rows.map((r) => ({ ...r.t, projectCode: r.projectCode, projectName: r.projectName, assigneeName: r.assigneeName, milestoneName: r.milestoneName }) as TaskRow));
+  }
+
+  /** Reference, checklist progress, overdue, and what each task is waiting on. */
+  private async decorate(tx: Tx, rows: TaskRow[]) {
+    const depIds = [...new Set(rows.flatMap((r) => r.dependsOn))];
+    const deps = depIds.length ? await tx.select({ id: T.id, taskNo: T.taskNo, status: T.status, dependsOn: T.dependsOn }).from(T).where(inArray(T.id, depIds)) : [];
+    const byId = new Map<string, DepTask>(deps.map((d) => [d.id, d]));
+    const t = today();
+    return rows.map((r) => ({
+      ...r,
+      ref: taskRef(r.taskNo),
+      overdue: r.status !== 'done' && r.dueOn !== null && r.dueOn < t,
+      checklistDone: r.checklist.filter((c) => c.done).length,
+      checklistTotal: r.checklist.length,
+      blockedBy: r.status === 'done' ? [] : blockers(r, byId).map((b) => taskRef(b.taskNo)),
+    }));
+  }
+
+  private async detail(tx: Tx, id: string) {
+    const rows = await this.loadTasks(tx, eq(T.id, id));
+    if (!rows.length) throw new NotFoundException('Task not found');
+    const [task] = await this.decorate(tx, rows);
+    const [comments, deps] = await Promise.all([
+      tx.select({ id: C.id, body: C.body, createdAt: C.createdAt, authorName: U.fullName }).from(C).innerJoin(U, eq(U.id, C.authorId)).where(eq(C.taskId, id)).orderBy(asc(C.createdAt)),
+      task!.dependsOn.length ? tx.select({ id: T.id, taskNo: T.taskNo, title: T.title, status: T.status }).from(T).where(inArray(T.id, task!.dependsOn)) : Promise.resolve([]),
+    ]);
+    return { ...task!, comments, dependencies: deps.map((d) => ({ ...d, ref: taskRef(d.taskNo) })) };
+  }
+
+  /** Managers work any task; others the tasks assigned to them or that they raised. */
+  private async mayWork(tx: Tx, p: Principal, id: string) {
+    const [t] = await tx.select().from(T).where(eq(T.id, id));
+    if (!t) throw new NotFoundException('Task not found');
+    if (!MANAGERS.includes(p.role) && t.assigneeId !== p.userId && t.createdBy !== p.userId) throw new ForbiddenException('You can change tasks assigned to you or that you raised');
+    return t;
+  }
+
+  private async waitingOn(tx: Tx, ids: string[]) {
+    if (!ids.length) return [];
+    return tx.select({ taskNo: T.taskNo }).from(T).where(and(inArray(T.id, ids), sql`${T.status} <> 'done'`));
+  }
+
+  /** Dependencies must be tasks on the same project, without loops; started work needs them done. */
+  private async checkDeps(tx: Tx, taskId: string | null, projectId: string, deps: string[], status: TaskStatus) {
+    if (!deps.length) return;
+    const found = await tx.select({ id: T.id, projectId: T.projectId }).from(T).where(inArray(T.id, deps));
+    if (found.length !== new Set(deps).size || found.some((f) => f.projectId !== projectId)) throw new BadRequestException('A task can only depend on other tasks on the same project');
+    if (taskId) {
+      const all = await tx.select({ id: T.id, dependsOn: T.dependsOn }).from(T).where(eq(T.projectId, projectId));
+      if (createsCycle(taskId, deps, new Map(all.map((a) => [a.id, a.dependsOn])))) throw new BadRequestException('That would make the tasks wait on each other in a loop');
+    }
+    if (NEEDS_DEPENDENCIES.includes(status)) {
+      const waiting = await this.waitingOn(tx, deps);
+      if (waiting.length) throw new BadRequestException(`Waiting on ${waiting.map((w) => taskRef(w.taskNo)).join(', ')}: finish ${waiting.length === 1 ? 'it' : 'them'} first`);
+    }
+  }
+
+  private audit(tx: Tx, p: Principal, action: string, entityId: string, payload: Record<string, unknown>) {
+    return appendAudit(tx, { tenantId: p.tenantId, actorUserId: p.userId, action, entityType: action.split('.')[0]!, entityId, payload });
+  }
+}
