@@ -10,6 +10,7 @@ import { Skeleton } from './components/ui';
 const page = <K extends string>(load: () => Promise<Record<K, React.ComponentType<any>>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
 const Dashboard = page(() => import('./pages/Dashboard'), 'Dashboard');
+const Analytics = page(() => import('./pages/Analytics'), 'Analytics');
 const Projects = page(() => import('./pages/projects/Projects'), 'Projects');
 const ProjectDetail = page(() => import('./pages/projects/ProjectDetail'), 'ProjectDetail');
 const FieldOps = page(() => import('./pages/FieldOps'), 'FieldOps');
@@ -129,6 +130,7 @@ export function App() {
       <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/" element={<Dashboard me={me} />} />
+        <Route path="/analytics" element={guard('/analytics', <Analytics me={me} />)} />
         <Route path="/projects" element={<Projects me={me} />} />
         <Route path="/projects/:projectId" element={<ProjectDetail me={me} />} />
         <Route path="/commercial" element={guard('/commercial', <Pipeline me={me} />)} />

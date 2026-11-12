@@ -1,20 +1,29 @@
 import { Link, useNavigate } from 'react-router';
-import { ArrowUpRight, Bot, ClipboardList, FolderKanban, HardHat, Landmark, ScrollText, ShieldCheck, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Bot, ClipboardList, FolderKanban, HardHat, ScrollText, ShieldCheck, TrendingUp, Wallet } from 'lucide-react';
 import { api, type AuditEvent, type Me } from '../api';
 import { useAsync } from '../lib/useAsync';
 import { label, num, relative, zar, zarCompact } from '../lib/format';
-import { Badge, Card, CardHeader, EmptyState, PageHeader, SampleChip, Skeleton, Stat, StatusPill, Table, Td, Th, Tr } from '../components/ui';
-import { ChartCard, TrendChart } from '../components/charts';
-import { cvrMonthly, hseKpis } from '../demo/data';
+import { Badge, Card, CardHeader, EmptyState, PageHeader, Skeleton, Stat, Table, Td, Th, Tr } from '../components/ui';
+import { ActionCentreCard, CashflowChart, CostValueChart } from '../components/analytics';
 import { projectStatusTone } from './projects/shared';
 
 const COMMERCIAL = ['owner', 'admin', 'project_manager', 'finance'];
+const FINANCE = ['owner', 'admin', 'finance'];
+const when = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | undefined> => (allowed ? load() : Promise.resolve(undefined));
+const yearAgo = () => new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
 
 export function Dashboard({ me }: { me: Me }) {
   const navigate = useNavigate();
   const has = (m: string) => me.modules.includes(m as never);
   const canAudit = ['owner', 'admin', 'finance'].includes(me.user.role);
   const canAi = has('mod_ai') && COMMERCIAL.includes(me.user.role);
+  const commercial = has('mod_finance') && COMMERCIAL.includes(me.user.role);
+  const finance = has('mod_finance') && FINANCE.includes(me.user.role);
+  const alerts = useAsync(() => api.analytics.alerts());
+  const trends = useAsync(() => when(commercial, () => api.analytics.trends(12)));
+  const cash = useAsync(() => when(finance, () => api.analytics.cashflow(13)));
+  const portfolioCvr = useAsync(() => when(commercial, () => api.portfolio()));
+  const hse = useAsync(() => when(has('mod_hse'), () => api.hse.kpis({ from: yearAgo() })));
 
   const projects = useAsync(() => api.projects());
   const diaryCount = useAsync(async () => {
@@ -47,46 +56,43 @@ export function Dashboard({ me }: { me: Me }) {
           hint={projects.data ? `${list.filter((p) => p.status === 'active').length} active on site` : ''}
         />
         <Stat label="Portfolio value" icon={Wallet} value={projects.data ? zarCompact(portfolio) : <Skeleton className="h-7 w-24" />} hint="contract value, excl. VAT" />
-        {has('mod_field') && (
+        {commercial ? (
+          <Stat
+            label="Forecast final margin"
+            icon={TrendingUp}
+            value={portfolioCvr.data ? (portfolioCvr.data.totals.forecastMarginPct ? `${portfolioCvr.data.totals.forecastMarginPct}%` : '—') : <Skeleton className="h-7 w-16" />}
+            hint={portfolioCvr.data ? `${zarCompact(portfolioCvr.data.totals.forecastMargin)} across all contracts` : ''}
+          />
+        ) : has('mod_field') ? (
           <Stat
             label="Site diary entries"
             icon={ClipboardList}
             value={diaryCount.data === undefined || diaryCount.data === null ? <Skeleton className="h-7 w-10" /> : num(diaryCount.data)}
             hint="logged in the last 7 days"
           />
-        )}
-        {canAi && (
-          <Stat
-            label="AI analyses"
-            icon={Bot}
-            value={jobs.data ? num(jobs.data.length) : <Skeleton className="h-7 w-10" />}
-            hint={jobs.data ? `${jobs.data.filter((j) => j.status === 'succeeded').length} completed` : ''}
-          />
-        )}
+        ) : canAi ? (
+          <Stat label="AI analyses" icon={Bot} value={jobs.data ? num(jobs.data.length) : <Skeleton className="h-7 w-10" />} hint={jobs.data ? `${jobs.data.filter((j) => j.status === 'succeeded').length} completed` : ''} />
+        ) : null}
+        <Stat
+          label="Needs attention"
+          icon={AlertTriangle}
+          value={alerts.data ? num(alerts.data.counts.critical + alerts.data.counts.warning) : <Skeleton className="h-7 w-10" />}
+          hint={alerts.data ? `${alerts.data.counts.critical} urgent · ${alerts.data.counts.info} other to-dos` : ''}
+        />
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-        {has('mod_finance') && COMMERCIAL.includes(me.user.role) ? (
-          <ChartCard
-            title="Portfolio cost vs value"
-            subtitle="Cumulative certified value against actual cost, R million"
-            actions={<SampleChip />}
-            table={{ columns: ['Month', 'Value (Rm)', 'Cost (Rm)', 'Margin (Rm)'], rows: cvrMonthly.map((r) => [r.month, r.value, r.cost, (r.value - r.cost).toFixed(1)]) }}
-          >
-            <TrendChart
-              data={cvrMonthly}
-              xKey="month"
-              format={(v) => `R${v.toFixed(0)}m`}
-              series={[
-                { key: 'value', label: 'Certified value', color: 'var(--series-1)' },
-                { key: 'cost', label: 'Actual cost', color: 'var(--series-2)' },
-              ]}
-            />
-          </ChartCard>
-        ) : (
-          <ProjectsCard projects={list} loading={!projects.data} onOpen={(id) => navigate(`/projects/${id}`)} />
-        )}
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
+        {commercial ? <CostValueChart trends={trends.data} /> : <ProjectsCard projects={list} loading={!projects.data} onOpen={(id) => navigate(`/projects/${id}`)} />}
+        <ActionCentreCard data={alerts.data} error={alerts.error} limit={6} title="Needs attention" />
+      </div>
 
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
+        {commercial ? <ProjectsCard projects={list} loading={!projects.data} onOpen={(id) => navigate(`/projects/${id}`)} /> : <div />}
+        {has('mod_hse') && <SafetyCard kpis={hse.data} />}
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
+        {finance ? <CashflowChart cash={cash.data} compact /> : <div />}
         <Card padded={false}>
           <div className="p-5 pb-3">
             <CardHeader
@@ -116,55 +122,45 @@ export function Dashboard({ me }: { me: Me }) {
           )}
         </Card>
       </div>
-
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-        {has('mod_finance') && COMMERCIAL.includes(me.user.role) ? (
-          <ProjectsCard projects={list} loading={!projects.data} onOpen={(id) => navigate(`/projects/${id}`)} />
-        ) : (
-          <div />
-        )}
-        {has('mod_hse') && (
-          <Card>
-            <CardHeader title="Safety performance" subtitle="Rolling 12 months" actions={<SampleChip />} />
-            <div className="mt-4 flex items-center gap-4 rounded-xl bg-good-soft p-4">
-              <ShieldCheck className="size-8 text-good-ink" />
-              <div>
-                <div className="text-2xl font-semibold text-ink">{hseKpis.ltiFreeDays} days</div>
-                <div className="text-[13px] text-ink-2">without a lost-time injury</div>
-              </div>
-            </div>
-            <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
-              {[
-                ['LTIFR', hseKpis.ltifr.toFixed(2)],
-                ['TRIFR', hseKpis.trifr.toFixed(2)],
-                ['Near misses', String(hseKpis.nearMisses30d)],
-              ].map(([k, v]) => (
-                <div key={k} className="rounded-lg border border-line p-3">
-                  <dt className="text-xs text-ink-3">{k}</dt>
-                  <dd className="mt-1 text-lg font-semibold text-ink">{v}</dd>
-                </div>
-              ))}
-            </dl>
-            <Link to="/hse" className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline">
-              <HardHat className="size-4" /> Open HSE <ArrowUpRight className="size-3.5" />
-            </Link>
-          </Card>
-        )}
-      </div>
-
-      {has('mod_finance') && COMMERCIAL.includes(me.user.role) && (
-        <div className="mt-6">
-          <Card className="flex flex-wrap items-center gap-4">
-            <Landmark className="size-5 text-ink-3" />
-            <div className="flex-1 text-sm text-ink-2">
-              Compensation event <span className="font-medium text-ink">CE-014</span> has 9 days left on its contractual time bar.
-            </div>
-            <StatusPill status="warning">Time bar</StatusPill>
-            <SampleChip />
-          </Card>
-        </div>
-      )}
     </div>
+  );
+}
+
+function SafetyCard({ kpis }: { kpis?: Awaited<ReturnType<typeof api.hse.kpis>> }) {
+  const lti = kpis?.daysSinceLastLti;
+  return (
+    <Card>
+      <CardHeader title="Safety performance" subtitle="Rolling 12 months, per 1 000 000 man-hours" />
+      {!kpis ? <Skeleton className="mt-4 h-40" /> : (
+        <>
+          <div className={`mt-4 flex items-center gap-4 rounded-xl p-4 ${lti !== null && lti !== undefined && lti < 30 ? 'bg-warning-soft' : 'bg-good-soft'}`}>
+            <ShieldCheck className={`size-8 ${lti !== null && lti !== undefined && lti < 30 ? 'text-warning-ink' : 'text-good-ink'}`} />
+            <div>
+              <div className="text-2xl font-semibold text-ink">{lti === null || lti === undefined ? 'No LTI' : `${num(lti)} days`}</div>
+              <div className="text-[13px] text-ink-2">{lti === null || lti === undefined ? 'recorded in the period' : 'since the last lost-time injury'}</div>
+            </div>
+          </div>
+          <dl className="mt-4 grid grid-cols-3 gap-3 text-center">
+            {[
+              ['LTIFR', kpis.ltifr ?? '—'],
+              ['TRIFR', kpis.trifr ?? '—'],
+              ['Near misses', num(kpis.nearMisses)],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-lg border border-line p-3">
+                <dt className="text-xs text-ink-3">{k}</dt>
+                <dd className="mt-1 text-lg font-semibold text-ink">{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 text-xs text-ink-3">
+            {num(kpis.manHours)} man-hours · {kpis.openActions} open actions{kpis.overdueActions ? `, ${kpis.overdueActions} overdue` : ''}
+          </p>
+        </>
+      )}
+      <Link to="/hse" className="mt-4 inline-flex items-center gap-1 text-[13px] font-medium text-brand hover:underline">
+        <HardHat className="size-4" /> Open HSE <ArrowUpRight className="size-3.5" />
+      </Link>
+    </Card>
   );
 }
 

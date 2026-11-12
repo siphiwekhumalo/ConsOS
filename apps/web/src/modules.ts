@@ -2,6 +2,7 @@ import {
   Bot,
   BriefcaseBusiness,
   Calculator,
+  ChartNoAxesCombined,
   ClipboardList,
   FolderKanban,
   HardHat,
@@ -50,6 +51,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: null,
     items: [
       { path: '/', label: 'Dashboard', icon: LayoutDashboard, module: null, live: true, description: 'Portfolio overview' },
+      { path: '/analytics', label: 'Analytics', icon: ChartNoAxesCombined, module: null, live: true, description: 'Trends, cash forecast and the action centre' },
       { path: '/projects', label: 'Projects', icon: FolderKanban, module: null, live: true, description: 'All contracts and sites' },
     ],
   },

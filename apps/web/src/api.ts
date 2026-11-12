@@ -551,6 +551,44 @@ export interface StockMovement {
 export interface ReorderRow { itemId: string; sku: string; name: string; unit: string; onHand: string; reorderLevel: string; suggestedOrder: string }
 export type StockLines = { itemId: string; quantity: string }[];
 
+// ------------------------------------------------------------------ analytics
+
+export interface TrendMonth {
+  month: string;
+  value: string;
+  cost: string;
+  margin: string;
+  revenue: string;
+  costOfSales: string;
+  overheads: string;
+  grossProfit: string;
+  netProfit: string;
+  grossMarginPct: string | null;
+}
+export type CategoryMonth = { month: string } & Record<'labour' | 'material' | 'plant' | 'subcontract' | 'overhead' | 'other', string>;
+export interface Trends { from: string; to: string; months: TrendMonth[]; costByCategory: CategoryMonth[] }
+
+export interface CashItem { date: string; amount: string; label: string }
+export interface CashWeek { week: number; from: string; to: string; opening: string; receipts: string; suppliers: string; payroll: string; commitments: string; net: string; closing: string }
+export interface Cashflow {
+  today: string;
+  weeks: number;
+  opening: string;
+  closing: string;
+  lowest: { week: number; balance: string; from: string };
+  weeksBelowZero: number;
+  overdueReceivables: string;
+  overduePayables: string;
+  beyondHorizon: { receipts: string; payments: string };
+  rows: CashWeek[];
+  largest: { receipts: CashItem[]; payments: CashItem[] };
+  assumptions: string[];
+}
+
+export type AlertSeverity = 'critical' | 'warning' | 'info';
+export interface ActionAlert { id: string; module: string; severity: AlertSeverity; title: string; detail: string; count: number; amount?: string; link: string }
+export interface ActionCentre { asAt: string; counts: Record<AlertSeverity, number>; alerts: ActionAlert[] }
+
 export interface OrderLine extends OrderLineInput {
   id: string;
   lineNo: number;
@@ -1355,6 +1393,12 @@ export const api = {
     certify: (id: string, certId: string, body: { invoiceNo?: string; invoiceDate?: string }) => post<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}/certify`, body),
 
     bbbee: (from?: string, to?: string) => request<BbbeeReport>(`/api/v1/procurement/reports/bbbee${qs({ from, to })}`),
+  },
+
+  analytics: {
+    trends: (months = 12) => request<Trends>(`/api/v1/analytics/trends${qs({ months: String(months) })}`),
+    cashflow: (weeks = 13) => request<Cashflow>(`/api/v1/analytics/cashflow${qs({ weeks: String(weeks) })}`),
+    alerts: () => request<ActionCentre>('/api/v1/analytics/alerts'),
   },
 
   inventory: {
