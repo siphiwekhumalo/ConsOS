@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, CheckSquare, Link2, Lock, MessageSquare, Plus, Square, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Gauge, Link2, Lock, MessageSquare, Plus, Square, Trash2, X } from 'lucide-react';
 import { api, type Me, type PmMilestone, type PmTask, type PmTaskDetail, type Priority, type Project, type Role, type TaskStatus } from '../../api';
-import { date, relative } from '../../lib/format';
+import { date, relative, zar } from '../../lib/format';
 import { FormDialog, useAction } from '../../components/forms';
 import { Alert, Avatar, Badge, Button, Dialog, Field, Input, Select, Skeleton, Textarea, cx } from '../../components/ui';
 
@@ -140,14 +140,19 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
   const [newItem, setNewItem] = useState('');
   const [comment, setComment] = useState('');
   const [editingDeps, setEditingDeps] = useState(false);
+  const [codes, setCodes] = useState<{ id: string; code: string; description: string }[]>([]);
+  const [measure, setMeasure] = useState({ percent: '', asOf: today(), note: '' });
   const action = useAction();
 
+  const formOf = (d: PmTaskDetail) => ({ title: d.title, description: d.description, priority: d.priority, assigneeId: d.assigneeId ?? '', startOn: d.startOn ?? '', dueOn: d.dueOn ?? '', estimateHours: d.estimateHours ? String(Number(d.estimateHours)) : '', milestoneId: d.milestoneId ?? '', labels: d.labels.join(', '), costCodeId: d.costCodeId ?? '', budget: String(Number(d.budget)) });
   const load = (tid: string) =>
     api.pm.task(tid).then((d) => {
       setT(d);
-      setForm({ title: d.title, description: d.description, priority: d.priority, assigneeId: d.assigneeId ?? '', startOn: d.startOn ?? '', dueOn: d.dueOn ?? '', estimateHours: d.estimateHours ? String(Number(d.estimateHours)) : '', milestoneId: d.milestoneId ?? '', labels: d.labels.join(', ') });
+      setForm(formOf(d));
+      setMeasure({ percent: String(d.percentComplete), asOf: today(), note: '' });
       void api.pm.milestones(d.projectId).then(setMilestones);
       void api.pm.tasks({ projectId: d.projectId }).then((xs) => setSiblings(xs.filter((x) => x.id !== d.id)));
+      void api.pm.costCodes(d.projectId).then(setCodes, () => setCodes([]));
     });
   useEffect(() => {
     setT(undefined);
@@ -157,8 +162,10 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const canWork = Boolean(t && (ctx.manager || t.assigneeId === ctx.me.user.id || t.createdBy === ctx.me.user.id));
-  const apply = (p: Promise<PmTaskDetail>) => action.run(async () => { const d = await p; setT(d); ctx.changed(); });
-  const dirty = t && (form.title !== t.title || form.description !== t.description || form.priority !== t.priority || form.assigneeId !== (t.assigneeId ?? '') || form.startOn !== (t.startOn ?? '') || form.dueOn !== (t.dueOn ?? '') || form.estimateHours !== (t.estimateHours ? String(Number(t.estimateHours)) : '') || form.milestoneId !== (t.milestoneId ?? '') || form.labels !== t.labels.join(', '));
+  const apply = (p: Promise<PmTaskDetail>) => action.run(async () => { const d = await p; setT(d); setMeasure({ percent: String(d.percentComplete), asOf: today(), note: '' }); ctx.changed(); });
+  const baseline = t ? formOf(t) : undefined;
+  const dirty = baseline && Object.keys(baseline).some((k) => form[k] !== baseline[k as keyof typeof baseline]);
+  const budgetDirty = baseline && (form.costCodeId !== baseline.costCodeId || form.budget !== baseline.budget);
   const save = () =>
     apply(api.pm.updateTask(t!.id, {
       title: form.title,
@@ -170,7 +177,10 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
       estimateHours: form.estimateHours || null,
       milestoneId: form.milestoneId || null,
       labels: (form.labels ?? '').split(',').map((l) => l.trim()).filter(Boolean),
+      ...(ctx.manager && budgetDirty ? { costCodeId: form.costCodeId || null, budget: form.budget || '0' } : {}),
     }));
+  const pct = Number(measure.percent);
+  const validPct = measure.percent !== '' && Number.isInteger(pct) && pct >= 0 && pct <= 100;
   const setChecklist = (items: PmTaskDetail['checklist']) => apply(api.pm.updateTask(t!.id, { checklist: items }));
 
   return (
@@ -218,6 +228,44 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
             <Field label="Description" className="sm:col-span-6"><Textarea rows={3} value={form.description ?? ''} disabled={!canWork} onChange={(e) => setForm({ ...form, description: e.target.value })} maxLength={10000} /></Field>
           </div>
           {canWork && dirty && <div className="flex justify-end"><Button loading={action.busy} onClick={() => void save()}>Save changes</Button></div>}
+
+          <Section title={`Budget and progress · ${t.percentComplete}% complete`} icon={<Gauge className="size-4" />}>
+            <div className="grid gap-4 sm:grid-cols-6">
+              <Field label="Cost code" hint={ctx.manager ? 'where its cost is booked' : undefined} className="sm:col-span-3">
+                <Select value={form.costCodeId ?? ''} disabled={!ctx.manager} onChange={(e) => setForm({ ...form, costCodeId: e.target.value })}>
+                  <option value="">Not linked</option>
+                  {codes.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.description}</option>)}
+                </Select>
+              </Field>
+              <Field label="Budget (R)" hint="planned cost of this task" className="sm:col-span-3">
+                <Input inputMode="decimal" value={form.budget ?? ''} disabled={!ctx.manager} onChange={(e) => setForm({ ...form, budget: e.target.value })} pattern="\d{1,15}(\.\d{1,2})?" />
+              </Field>
+            </div>
+            <div className="mt-4 flex items-center gap-3">
+              <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-3"><div className="h-full rounded-full bg-brand transition-[width] duration-500" style={{ width: `${t.percentComplete}%` }} /></div>
+              <span className="num w-28 text-right text-xs text-ink-2">{Number(t.budget) > 0 ? `${zar(String((Number(t.budget) * t.percentComplete) / 100), true)} earned` : 'no budget'}</span>
+            </div>
+            {canWork && (
+              <form className="mt-3 grid gap-2 sm:grid-cols-[6rem_10rem_1fr_auto]" onSubmit={(e) => { e.preventDefault(); if (validPct) void apply(api.pm.progress(t.id, { percent: pct, asOf: measure.asOf, note: measure.note || undefined })); }}>
+                <Input type="number" min={0} max={100} step={1} value={measure.percent} onChange={(e) => setMeasure({ ...measure, percent: e.target.value })} aria-label="Percent complete" />
+                <Input type="date" value={measure.asOf} max={today()} onChange={(e) => setMeasure({ ...measure, asOf: e.target.value })} aria-label="As of" />
+                <Input value={measure.note} onChange={(e) => setMeasure({ ...measure, note: e.target.value })} placeholder={validPct && pct < t.percentComplete ? 'Why progress went down (required)' : 'Note, e.g. 120 m of 300 m lagged'} maxLength={2000} aria-label="Note" />
+                <Button type="submit" variant="secondary" disabled={!validPct || (pct === t.percentComplete && !measure.note)} loading={action.busy}>Record progress</Button>
+              </form>
+            )}
+            {t.progress.length > 0 && (
+              <ul className="mt-3 space-y-1 text-xs">
+                {t.progress.slice(0, 6).map((u) => (
+                  <li key={u.id} className="flex gap-2 text-ink-2">
+                    <span className="num w-10 text-right font-medium text-ink">{u.percent}%</span>
+                    <span className="w-24 text-ink-3">{date(u.asOf)}</span>
+                    <span className="flex-1 truncate">{u.note || '—'}</span>
+                    <span className="text-ink-3">{u.authorName}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
 
           <Section title={`Checklist${t.checklistTotal ? ` · ${t.checklistDone}/${t.checklistTotal}` : ''}`} icon={<CheckSquare className="size-4" />}>
             <ul className="space-y-1">

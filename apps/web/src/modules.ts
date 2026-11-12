@@ -46,6 +46,7 @@ import {
   Eye,
   UserCog,
   type LucideIcon,
+  Gauge,
 } from 'lucide-react';
 import type { ModuleId, Role } from './api';
 
@@ -115,6 +116,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { id: 'risks', label: 'Risks & issues', icon: ShieldAlert },
           { id: 'meetings', label: 'Meetings', icon: CalendarDays },
           { id: 'workload', label: 'Workload', icon: Users },
+          { id: 'earned-value', label: 'Earned value', icon: Gauge, roles: COMMERCIAL },
           { id: 'estimates', label: 'Estimates & baselines', icon: Calculator, roles: COMMERCIAL },
         ],
       },

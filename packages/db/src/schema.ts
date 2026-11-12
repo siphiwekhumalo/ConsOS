@@ -1244,6 +1244,9 @@ export const pmTasks = pgTable('pm_tasks', {
   startOn: date('start_on'),
   dueOn: date('due_on'),
   estimateHours: numeric('estimate_hours', { precision: 8, scale: 2 }),
+  costCodeId: uuid('cost_code_id'),
+  budget: numeric('budget', { precision: 18, scale: 2 }).notNull().default('0'),
+  percentComplete: smallint('percent_complete').notNull().default(0),
   labels: text('labels').array().notNull().default([]),
   checklist: jsonb('checklist').$type<PmChecklistItem[]>().notNull().default([]),
   dependsOn: uuid('depends_on').array().notNull().default([]),
@@ -1259,6 +1262,17 @@ export const pmTaskComments = pgTable('pm_task_comments', {
   taskId: uuid('task_id').notNull(),
   authorId: uuid('author_id').notNull(),
   body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pmProgressUpdates = pgTable('pm_progress_updates', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  taskId: uuid('task_id').notNull(),
+  asOf: date('as_of').notNull(),
+  percent: smallint('percent').notNull(),
+  note: text('note').notNull().default(''),
+  createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

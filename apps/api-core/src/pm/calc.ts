@@ -80,6 +80,17 @@ export function milestoneState(m: { dueOn: string; completedOn: string | null },
   return 'on_track';
 }
 
+/**
+ * A milestone's progress. Weighted by task budget when its tasks carry budgets
+ * (so a big task counts for more), otherwise the share of tasks done.
+ */
+export function milestoneProgress(tasks: { status: TaskStatus; budget: string; percent: number }[]) {
+  if (!tasks.length) return 0;
+  const total = tasks.reduce((s, t) => s + Number(t.budget), 0);
+  if (total > 0) return Math.round(tasks.reduce((s, t) => s + Number(t.budget) * t.percent, 0) / total);
+  return Math.round((tasks.filter((t) => t.status === 'done').length / tasks.length) * 100);
+}
+
 // ---------------------------------------------------------------- project health
 
 export type Rag = 'green' | 'amber' | 'red';

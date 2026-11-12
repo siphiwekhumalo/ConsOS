@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Calculator, CalendarDays, Flag, GanttChart, KanbanSquare, LayoutDashboard, ListTodo, Plus, ShieldAlert, Users } from 'lucide-react';
+import { Calculator, CalendarDays, Flag, Gauge, GanttChart, KanbanSquare, LayoutDashboard, ListTodo, Plus, ShieldAlert, Users } from 'lucide-react';
+import { EarnedValue } from './EarnedValue';
 import { api, type Me, type Project } from '../../api';
 import { useSection } from '../../lib/section';
 import { Badge, Button, PageHeader, Select, Tabs } from '../../components/ui';
@@ -15,7 +16,7 @@ import { Tasks } from './Tasks';
 import { Workload } from './Workload';
 import { MANAGERS, NewTaskDialog, TaskPanel, type PmCtx, type Person } from './shared';
 
-type Section = 'board' | 'tasks' | 'schedule' | 'milestones' | 'risks' | 'meetings' | 'workload' | 'estimates';
+type Section = 'board' | 'tasks' | 'schedule' | 'milestones' | 'risks' | 'meetings' | 'workload' | 'earned-value' | 'estimates';
 const COMMERCIAL = ['owner', 'admin', 'project_manager', 'finance'];
 
 /** Project management: the Kanban board and everything around it, filtered to one project or all. */
@@ -69,7 +70,12 @@ export function ProjectManagement({ me }: { me: Me }) {
           { id: 'risks', label: 'Risks & issues', icon: ShieldAlert },
           { id: 'meetings', label: 'Meetings', icon: CalendarDays },
           { id: 'workload', label: 'Workload', icon: Users },
-          ...(COMMERCIAL.includes(me.user.role) ? [{ id: 'estimates' as Section, label: 'Estimates & baselines', icon: Calculator }] : []),
+          ...(COMMERCIAL.includes(me.user.role)
+            ? [
+                { id: 'earned-value' as Section, label: 'Earned value', icon: Gauge },
+                { id: 'estimates' as Section, label: 'Estimates & baselines', icon: Calculator },
+              ]
+            : []),
         ]}
       />
       {section === '' && <Overview ctx={ctx} onSection={go} />}
@@ -80,6 +86,7 @@ export function ProjectManagement({ me }: { me: Me }) {
       {section === 'risks' && <Risks ctx={ctx} />}
       {section === 'meetings' && <Meetings ctx={ctx} />}
       {section === 'workload' && <Workload ctx={ctx} />}
+      {section === 'earned-value' && <EarnedValue ctx={ctx} onProject={setProject} />}
       {section === 'estimates' && <Pipeline me={me} />}
       <TaskPanel ctx={ctx} id={taskId} onClose={() => setTaskId(null)} />
       <NewTaskDialog ctx={ctx} open={adding} onClose={() => setAdding(false)} />

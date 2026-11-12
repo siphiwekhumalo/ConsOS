@@ -133,7 +133,7 @@ export interface SeriesDef {
   color: string;
 }
 
-export function TrendChart<T extends Record<string, string | number>>({
+export function TrendChart<T extends Record<string, string | number | null>>({
   data,
   xKey,
   series,
@@ -146,16 +146,25 @@ export function TrendChart<T extends Record<string, string | number>>({
   format: (v: number) => string;
   height?: number;
 }) {
+  // A series may stop early (null after a date, e.g. actuals to today): its
+  // endpoint label sits on its own last value.
+  const lastIdx: Record<string, number> = {};
+  for (const s of series) {
+    let i = data.length - 1;
+    while (i >= 0 && (data[i]![s.key] === null || data[i]![s.key] === undefined)) i--;
+    lastIdx[s.key] = i;
+  }
+  const lastVal = (key: string) => (lastIdx[key]! >= 0 ? Number(data[lastIdx[key]!]![key]) : 0);
   const last = data[data.length - 1];
   // Endpoint labels: when two series finish close together, push their labels
   // apart vertically so they never overlap (higher value up, lower value down).
   const offsets: Record<string, number> = {};
   if (last) {
-    const max = Math.max(...data.flatMap((d) => series.map((s) => Number(d[s.key]))), 1);
-    const ranked = [...series].sort((a, b) => Number(last[b.key]) - Number(last[a.key]));
+    const max = Math.max(...data.flatMap((d) => series.map((s) => Number(d[s.key] ?? 0))), 1);
+    const ranked = [...series].sort((a, b) => lastVal(b.key) - lastVal(a.key));
     ranked.forEach((s, i) => {
       const prev = ranked[i - 1];
-      const close = prev && Math.abs(Number(last[prev.key]) - Number(last[s.key])) / max < 0.06;
+      const close = prev && lastIdx[prev.key] === lastIdx[s.key] && Math.abs(lastVal(prev.key) - lastVal(s.key)) / max < 0.06;
       offsets[s.key] = close ? (offsets[prev.key] ?? -6) + 13 : i === 0 ? -6 : 0;
     });
     if (ranked.length > 1 && !Object.values(offsets).some((o) => o > 0)) ranked.forEach((s) => (offsets[s.key] = 0));
@@ -175,11 +184,13 @@ export function TrendChart<T extends Record<string, string | number>>({
                 active && payload?.length ? (
                   <TooltipBox
                     title={String(label)}
-                    rows={series.map((s) => ({
-                      label: s.label,
-                      color: s.color,
-                      value: format(Number(payload.find((p) => p.dataKey === s.key)?.value ?? 0)),
-                    }))}
+                    rows={series
+                      .filter((s) => payload.some((p) => p.dataKey === s.key && p.value !== null && p.value !== undefined))
+                      .map((s) => ({
+                        label: s.label,
+                        color: s.color,
+                        value: format(Number(payload.find((p) => p.dataKey === s.key)?.value ?? 0)),
+                      }))}
                   />
                 ) : null
               }
@@ -195,9 +206,9 @@ export function TrendChart<T extends Record<string, string | number>>({
                 activeDot={{ r: 4.5, strokeWidth: 2, stroke: 'var(--chart-surface)', fill: s.color }}
                 isAnimationActive={false}
                 label={({ index, x, y }: { index?: number; x?: number | string; y?: number | string }) =>
-                  index === data.length - 1 && last ? (
+                  index === lastIdx[s.key] ? (
                     <text x={Number(x) + 8} y={Number(y) + 4 + (offsets[s.key] ?? 0)} fontSize={11} fill="var(--text-2)" fontWeight={500}>
-                      {format(Number(last[s.key]))}
+                      {format(lastVal(s.key))}
                     </text>
                   ) : (
                     <g />

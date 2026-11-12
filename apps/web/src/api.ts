@@ -619,6 +619,10 @@ export interface PmTask {
   startOn: string | null;
   dueOn: string | null;
   estimateHours: string | null;
+  costCodeId: string | null;
+  costCode: string | null;
+  budget: string;
+  percentComplete: number;
   labels: string[];
   checklist: ChecklistItem[];
   dependsOn: string[];
@@ -634,6 +638,36 @@ export interface PmTask {
 export interface PmTaskDetail extends PmTask {
   comments: { id: string; body: string; createdAt: string; authorName: string }[];
   dependencies: { id: string; ref: string; title: string; status: TaskStatus }[];
+  progress: { id: string; asOf: string; percent: number; note: string; createdAt: string; authorName: string }[];
+}
+export interface EvMeasures {
+  bac: string;
+  pv: string;
+  ev: string;
+  ac: string;
+  cv: string;
+  sv: string;
+  cpi: number | null;
+  spi: number | null;
+  eac: string;
+  etc: string;
+  vac: string;
+  tcpi: number | null;
+  percentComplete: number;
+  percentPlanned: number;
+  rag: 'green' | 'amber' | 'red';
+}
+export interface EarnedValue extends EvMeasures {
+  project: { id: string; code: string; name: string };
+  asOf: string;
+  plannedStart: string | null;
+  plannedFinish: string | null;
+  forecastFinish: string | null;
+  tasksInScope: number;
+  tasksOutOfScope: number;
+  incomplete: { id: string; ref: string; title: string; missing: string[] }[];
+  byCostCode: (EvMeasures & { costCodeId: string; code: string; description: string; codeBudget: string; tasks: number })[];
+  curve: { date: string; pv: number; ev: number | null; ac: number | null }[];
 }
 export interface PmTaskInput {
   title?: string;
@@ -644,6 +678,8 @@ export interface PmTaskInput {
   startOn?: string | null;
   dueOn?: string | null;
   estimateHours?: string | null;
+  costCodeId?: string | null;
+  budget?: string;
   labels?: string[];
   checklist?: ChecklistItem[];
   dependsOn?: string[];
@@ -1612,6 +1648,9 @@ export const api = {
     moveTask: (id: string, body: { status: TaskStatus; beforeId?: string | null; afterId?: string | null }) => post<PmTaskDetail>(`/api/v1/pm/tasks/${id}/move`, body),
     deleteTask: (id: string) => request<{ deleted: true }>(`/api/v1/pm/tasks/${id}`, { method: 'DELETE' }),
     comment: (id: string, body: string) => post<PmTaskDetail>(`/api/v1/pm/tasks/${id}/comments`, { body }),
+    progress: (id: string, body: { percent: number; asOf?: string; note?: string }) => post<PmTaskDetail>(`/api/v1/pm/tasks/${id}/progress`, body),
+    costCodes: (projectId: string) => request<{ id: string; code: string; description: string; budget: string }[]>(`/api/v1/pm/projects/${projectId}/cost-codes`),
+    earnedValue: (projectId: string, asOf?: string) => request<EarnedValue>(`/api/v1/pm/earned-value${qs({ projectId, asOf })}`),
     milestones: (projectId?: string) => request<PmMilestone[]>(`/api/v1/pm/milestones${qs({ projectId })}`),
     addMilestone: (body: { projectId: string; name: string; description?: string; dueOn: string }) => post<PmMilestone>('/api/v1/pm/milestones', body),
     updateMilestone: (id: string, body: { name?: string; description?: string; dueOn?: string }) => patch<PmMilestone>(`/api/v1/pm/milestones/${id}`, body),
