@@ -7,6 +7,7 @@ import { useTheme, type ThemePref } from '../../lib/theme';
 import { useCrumb } from '../../lib/crumb';
 import { ALL_NAV, sectionPath, type NavGroup, type NavItem } from '../../modules';
 import { Avatar, cx } from '../ui';
+import { enter } from '../../lib/motion';
 import { CommandPalette } from './CommandPalette';
 
 export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: NavGroup[]; onLogout: () => void; children: ReactNode }) {
@@ -15,6 +16,18 @@ export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: N
   const location = useLocation();
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
+
+  // Moving to another page: start at the top and ease the content in. A module's own
+  // sections (/finance → /finance/payables) count as the same page; their tabs animate instead.
+  const mainRef = useRef<HTMLElement>(null);
+  const pageKey = pageOf(location.pathname, groups);
+  const shownPage = useRef(pageKey);
+  useEffect(() => {
+    if (shownPage.current === pageKey) return; // first load, or React re-running the effect
+    shownPage.current = pageKey;
+    window.scrollTo({ top: 0 });
+    enter(mainRef.current, { distance: 8, duration: 240 });
+  }, [pageKey]);
 
   // Module accordions: going into a module opens it and folds the others away;
   // the chevrons open or close any module by hand.
@@ -127,11 +140,21 @@ export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: N
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-8">{children}</main>
+      <main ref={mainRef} className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-8 md:py-8">{children}</main>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} groups={groups} />
     </div>
   );
+}
+
+/** Which page a URL is, ignoring the module section: /finance and /finance/payables are one page. */
+function pageOf(pathname: string, groups: NavGroup[]) {
+  for (const item of groups.flatMap((g) => g.items)) {
+    if (!item.sections?.length || !inModule(pathname, item.path)) continue;
+    const rest = pathname.slice(item.path.length + 1);
+    if (rest === '' || item.sections.some((s) => s.id && s.id === rest)) return item.path;
+  }
+  return pathname;
 }
 
 const inModule = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
@@ -163,10 +186,15 @@ function ModuleCategory({ item, open, onToggle }: { item: NavItem; open: boolean
             Preview
           </span>
         )}
-        <ChevronDown className={cx('size-3.5 shrink-0 transition-transform', open ? 'rotate-0' : '-rotate-90')} aria-hidden />
+        <ChevronDown className={cx('size-3.5 shrink-0 transition-transform duration-200 ease-out', open ? 'rotate-0' : '-rotate-90')} aria-hidden />
       </button>
-      {open && (
-        <ul id={listId} className="mb-2 mt-0.5 space-y-0.5 pl-3">
+      {/* Height animates from 0 to the list's natural height (grid rows 0fr → 1fr); closed, the links are inert. */}
+      <div
+        className={cx('grid transition-[grid-template-rows,opacity] duration-200 ease-[cubic-bezier(0.2,0.7,0.2,1)]', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}
+        inert={!open}
+      >
+        <ul id={listId} className="min-h-0 space-y-0.5 overflow-hidden pl-3">
+          <li aria-hidden className="h-0.5" />
           {item.sections!.map((s) => (
             <li key={s.id}>
               <NavLink
@@ -184,8 +212,9 @@ function ModuleCategory({ item, open, onToggle }: { item: NavItem; open: boolean
               </NavLink>
             </li>
           ))}
+          <li aria-hidden className="h-1.5" />
         </ul>
-      )}
+      </div>
     </div>
   );
 }
