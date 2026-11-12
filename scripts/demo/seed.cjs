@@ -705,6 +705,7 @@ const step = (s) => console.log(`\n▸ ${s}`);
       });
       ids.push(t.id);
     }
+    b.ids = ids;
     for (const [i, author, body] of b.comments) await api(author, 'POST', `/pm/tasks/${ids[i]}/comments`, { body });
     for (const i of b.signOff) await api(b.lead, 'POST', `/pm/milestones/${ms[i].id}/complete`, { completedOn: day(b.milestones[i][1]) });
     for (const [kind, title, category, likelihood, impact, owner, status, mitigation, review] of b.risks) {
@@ -714,6 +715,69 @@ const step = (s) => console.log(`\n▸ ${s}`);
     const [title, held, kind, attendees, notes, actions] = b.meeting;
     await api(b.lead, 'POST', '/pm/meetings', { projectId: b.p.id, title, heldOn: day(held), kind, attendees, notes, actions: actions.map(([t, a, due, priority]) => ({ title: t, assigneeId: who(a), dueOn: day(due), priority })) });
   }
+  // Earned value: scheduled tasks sit on the project's cost codes, and work in progress
+  // is measured on site every couple of weeks. Task budgets are sized from the cost
+  // booked to each code so each project tells a story: TP slightly under budget,
+  // VR about on budget, the MP outage overrunning.
+  const targetCpi = new Map([[tp, 1.06], [vr, 0.98], [mp, 0.87]]);
+  const ownerDb = postgres(OWNER_URL, { max: 1, onnotice: () => {} });
+  for (const b of boards) {
+    const codes = (await api(b.lead, 'GET', `/pm/projects/${b.p.id}/cost-codes`)).filter((c) => Number(c.budget) > 0);
+    const spent = await ownerDb.begin(async (tx) => {
+      await tx`select set_config('app.current_tenant', ${tenant}, true)`;
+      return tx`select cost_code_id, sum(amount)::float8 as ac from cost_entries where project_id = ${b.p.id} group by cost_code_id`;
+    });
+    const planned = b.tasks.map((t, i) => ({ t, i })).filter(({ t }) => t[4] !== null);
+    for (const x of planned) {
+      const [, , status, , start, due] = x.t;
+      const plannedShare = start <= 0 ? 0 : Math.min(1, (start + 1) / (start - due + 1));
+      x.final = status === 'done' ? 100 : status === 'review' ? 95 : status === 'in_progress' ? Math.max(10, Math.min(90, Math.round(plannedShare * 85))) : 0;
+    }
+    // Tasks are dealt to the codes that carry cost, biggest earned work to the biggest
+    // spender first in a snake order, so every code has earned work to set against its spend.
+    const acOf = (c) => spent.find((r) => r.cost_code_id === c.id)?.ac ?? 0;
+    const costed = codes.filter((c) => acOf(c) > 0).sort((p, q) => acOf(q) - acOf(p));
+    const pool = costed.length ? costed : codes;
+    const byCode = new Map();
+    [...planned].sort((p, q) => q.t[6] * q.final - p.t[6] * p.final).forEach((x, k) => {
+      const n = pool.length;
+      const pos = k % n;
+      const c = pool[Math.floor(k / n) % 2 === 0 ? pos : n - 1 - pos];
+      byCode.set(c, [...(byCode.get(c) ?? []), x]);
+    });
+    for (const [c, xs] of byCode) {
+      const hours = xs.reduce((s, x) => s + x.t[6], 0);
+      const earnedShare = xs.reduce((s, x) => s + x.t[6] * x.final, 0) / hours / 100;
+      const ac = spent.find((r) => r.cost_code_id === c.id)?.ac ?? 0;
+      // EV on this code ≈ AC × target CPI, so BAC = AC × CPI / share earned.
+      // Kept within 1.5× the code's own budget, so a code with little earned yet stays sensible.
+      const bac = Math.min(earnedShare > 0 && ac > 0 ? (ac * targetCpi.get(b.p)) / earnedShare : Number(c.budget) * 0.5, Number(c.budget) * 1.5);
+      const total = Math.round(bac * 100);
+      let left = total;
+      xs.forEach((x, j) => {
+        const cents = j === xs.length - 1 ? left : Math.round((total * x.t[6]) / hours);
+        left -= cents;
+        x.budget = (cents / 100).toFixed(2);
+        x.code = c.id;
+      });
+    }
+    for (const x of planned) await api(b.lead, 'PATCH', `/pm/tasks/${b.ids[x.i]}`, { costCodeId: x.code, budget: x.budget });
+    // A budgeted task with no start date yet: earned value lists it as not measured.
+    const unscheduled = b.tasks.findIndex((t) => t[4] === null && t[2] !== 'done');
+    if (unscheduled >= 0) await api(b.lead, 'PATCH', `/pm/tasks/${b.ids[unscheduled]}`, { budget: '15000.00' });
+    for (const x of planned) {
+      const [, , status, , start] = x.t;
+      if ((status !== 'in_progress' && status !== 'review') || start <= 0) continue;
+      const final = x.final;
+      const dates = [...new Set([Math.round((start * 2) / 3), Math.round(start / 3), 0])].filter((d) => d < start);
+      for (const [k, d] of dates.entries()) {
+        const percent = Math.round((final * (k + 1)) / dates.length);
+        await api(b.lead, 'POST', `/pm/tasks/${b.ids[x.i]}/progress`, { percent, asOf: day(d), note: k === dates.length - 1 ? 'Measured with the client QS' : 'Site measure' });
+      }
+    }
+  }
+  await ownerDb.end();
+
   // The API stamps completion "now"; in the story these tasks were finished on their due dates.
   const owner = postgres(OWNER_URL, { max: 1, onnotice: () => {} });
   await owner.begin(async (tx) => {

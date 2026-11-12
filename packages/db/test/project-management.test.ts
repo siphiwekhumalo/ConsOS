@@ -95,8 +95,32 @@ describe.skipIf(!OWNER_URL || !APP_URL)('project management (0014)', () => {
     expect(await rejects(as(app, T.id, (tx) => tx`insert into pm_risks (tenant_id, risk_no, project_id, title, likelihood, impact, created_by) values (${T.id}, 2, ${T.p1}, 'x', 6, 1, ${T.user})`))).toMatch(/check constraint/);
   });
 
+  it('earned value (0017): cost code on the same project, percent in range, done is 100%', async () => {
+    const [cc1, cc2] = [randomUUID(), randomUUID()];
+    await as(owner, T.id, (tx) => tx`insert into cost_codes (id, tenant_id, project_id, code, description) values (${cc1}, ${T.id}, ${T.p1}, '100', 'Scaffold'), (${cc2}, ${T.id}, ${T.p2}, '100', 'Scaffold')`);
+    const [t] = await task();
+    await as(app, T.id, (tx) => tx`update pm_tasks set cost_code_id = ${cc1}, budget = 25000, percent_complete = 40 where id = ${t!.id}`);
+    expect(await rejects(as(app, T.id, (tx) => tx`update pm_tasks set cost_code_id = ${cc2} where id = ${t!.id}`))).toMatch(/cost code belongs to another project/);
+    expect(await rejects(as(app, T.id, (tx) => tx`update pm_tasks set percent_complete = 101 where id = ${t!.id}`))).toMatch(/check constraint/);
+    expect(await rejects(as(app, T.id, (tx) => tx`update pm_tasks set budget = -1 where id = ${t!.id}`))).toMatch(/check constraint/);
+    const [done] = await as(app, T.id, (tx) => tx`update pm_tasks set status = 'done' where id = ${t!.id} returning percent_complete`);
+    expect(done!.percent_complete).toBe(100);
+  });
+
+  it('progress history is append-only and runs forwards in time', async () => {
+    const [t] = await task();
+    const put = (asOf: string, pct: number) => as(app, T.id, (tx) => tx`insert into pm_progress_updates (tenant_id, task_id, as_of, percent, created_by) values (${T.id}, ${t!.id}, ${asOf}, ${pct}, ${T.user})`);
+    await put('2026-11-01', 20);
+    await put('2026-11-08', 45);
+    await put('2026-11-08', 50); // a correction on the same day
+    expect(await rejects(put('2026-11-05', 30))).toMatch(/already recorded after 2026-11-05/);
+    expect(await rejects(put('2026-11-09', 120))).toMatch(/check constraint/);
+    expect(await rejects(as(app, T.id, (tx) => tx`update pm_progress_updates set percent = 99`))).toMatch(/permission denied/);
+    expect(await rejects(as(app, T.id, (tx) => tx`delete from pm_progress_updates`))).toMatch(/permission denied/);
+  });
+
   it('another tenant sees none of it', async () => {
-    const rows = await as(app, OTHER.id, (tx) => tx`select (select count(*) from pm_tasks) t, (select count(*) from pm_milestones) m, (select count(*) from pm_risks) r`);
-    expect(rows[0]).toEqual({ t: '0', m: '0', r: '0' });
+    const rows = await as(app, OTHER.id, (tx) => tx`select (select count(*) from pm_tasks) t, (select count(*) from pm_milestones) m, (select count(*) from pm_risks) r, (select count(*) from pm_progress_updates) u`);
+    expect(rows[0]).toEqual({ t: '0', m: '0', r: '0', u: '0' });
   });
 });

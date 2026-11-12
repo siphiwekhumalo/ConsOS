@@ -143,6 +143,12 @@ function Card({ t, showProject, dragging, onOpen, onDragStart, onDragEnd, onDrag
           {t.blockedBy.length > 0 && <Badge tone="warning"><Lock className="mr-1 size-3" />{t.blockedBy.join(', ')}</Badge>}
         </div>
       )}
+      {t.status !== 'done' && t.percentComplete > 0 && (
+        <div className="mt-2 flex items-center gap-2" title={`${t.percentComplete}% complete`}>
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-3"><div className="h-full rounded-full bg-brand" style={{ width: `${t.percentComplete}%` }} /></div>
+          <span className="num text-[11px] text-ink-3">{t.percentComplete}%</span>
+        </div>
+      )}
     </button>
   );
 }

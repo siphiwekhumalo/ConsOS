@@ -2,6 +2,7 @@ import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get,
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type PmTask, type Tx, type UserRole } from '@constructos/db';
+import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
 import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
@@ -13,6 +14,7 @@ import {
   blockers,
   createsCycle,
   heatMap,
+  milestoneProgress,
   milestoneState,
   positionBetween,
   projectHealth,
@@ -24,6 +26,7 @@ import {
   type DepTask,
   type TaskStatus,
 } from './calc';
+import { earnedValue, type EvTask } from './earned-value';
 
 const T = schema.pmTasks;
 const M = schema.pmMilestones;
@@ -32,11 +35,16 @@ const MT = schema.pmMeetings;
 const C = schema.pmTaskComments;
 const U = schema.users;
 const P = schema.projects;
+const CC = schema.costCodes;
+const CE = schema.costEntries;
+const PU = schema.pmProgressUpdates;
 
 const PM_ROLES: UserRole[] = ['owner', 'admin', 'project_manager', 'finance', 'site_foreman'];
 const MANAGERS: UserRole[] = ['owner', 'admin', 'project_manager'];
+const COMMERCIAL: UserRole[] = ['owner', 'admin', 'project_manager', 'finance'];
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date as YYYY-MM-DD');
 const hours = z.string().regex(/^\d{1,6}(\.\d{1,2})?$/, 'hours as a decimal string');
+const amount = z.string().regex(/^\d{1,15}(\.\d{1,2})?$/, 'an amount as a decimal string');
 const today = () => new Date().toISOString().slice(0, 10);
 
 const Checklist = z.array(z.object({ id: z.string().min(1).max(40), text: z.string().trim().min(1).max(300), done: z.boolean() })).max(50);
@@ -49,6 +57,8 @@ const TaskFields = z.object({
   startOn: isoDate.nullable().optional(),
   dueOn: isoDate.nullable().optional(),
   estimateHours: hours.nullable().optional(),
+  costCodeId: z.string().uuid().nullable().optional(),
+  budget: amount.optional(),
   labels: z.array(z.string().trim().min(1).max(30)).max(10).optional(),
   checklist: Checklist.optional(),
   dependsOn: z.array(z.string().uuid()).max(20).optional(),
@@ -56,6 +66,7 @@ const TaskFields = z.object({
 const NewTask = TaskFields.extend({ projectId: z.string().uuid(), status: z.enum(['backlog', 'todo', 'in_progress', 'review', 'done']).optional() });
 const Move = z.object({ status: z.enum(['backlog', 'todo', 'in_progress', 'review', 'done']), beforeId: z.string().uuid().nullable().optional(), afterId: z.string().uuid().nullable().optional() });
 const Comment = z.object({ body: z.string().trim().min(1).max(4000) });
+const Progress = z.object({ percent: z.number().int().min(0).max(100), asOf: isoDate.optional(), note: z.string().trim().max(2000).optional() });
 const MilestoneBody = z.object({ projectId: z.string().uuid(), name: z.string().trim().min(1).max(200), description: z.string().max(4000).optional(), dueOn: isoDate });
 const RiskBody = z.object({
   projectId: z.string().uuid(),
@@ -80,7 +91,7 @@ const MeetingBody = z.object({
   actions: z.array(z.object({ title: z.string().trim().min(1).max(300), assigneeId: z.string().uuid().nullable().optional(), dueOn: isoDate.nullable().optional(), priority: z.enum(['low', 'medium', 'high', 'urgent']).optional() })).max(50).optional(),
 });
 
-type TaskRow = PmTask & { projectCode: string; projectName: string; assigneeName: string | null; milestoneName: string | null };
+type TaskRow = PmTask & { projectCode: string; projectName: string; assigneeName: string | null; milestoneName: string | null; costCode: string | null };
 
 /**
  * Project management: tasks on a Kanban board, milestones, the schedule, a
@@ -124,6 +135,7 @@ export class PmController {
   @Post('tasks')
   async addTask(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(NewTask)) body: z.infer<typeof NewTask>) {
     try {
+      this.budgetGuard(p, body);
       return await this.db.forTenant(p.tenantId, async (tx) => {
         const status = body.status ?? 'todo';
         await this.checkDeps(tx, null, body.projectId, body.dependsOn ?? [], status);
@@ -144,11 +156,13 @@ export class PmController {
   @Patch('tasks/:id')
   async updateTask(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(TaskFields.partial())) body: Partial<z.infer<typeof TaskFields>>) {
     try {
+      this.budgetGuard(p, body);
       return await this.db.forTenant(p.tenantId, async (tx) => {
         const t = await this.mayWork(tx, p, id);
         if (body.dependsOn) await this.checkDeps(tx, id, t.projectId, body.dependsOn, t.status);
         await tx.update(T).set(this.fields(body)).where(eq(T.id, id));
-        await this.audit(tx, p, 'pm_task.updated', id, { task: taskRef(t.taskNo), changes: Object.keys(body) });
+        const budgetChange = body.budget !== undefined && body.budget !== t.budget ? { budget: { from: t.budget, to: body.budget } } : {};
+        await this.audit(tx, p, 'pm_task.updated', id, { task: taskRef(t.taskNo), changes: Object.keys(body), ...budgetChange });
         return this.detail(tx, id);
       });
     } catch (err) {
@@ -174,9 +188,33 @@ export class PmController {
         position = positionBetween(last?.pos ?? null, null);
       }
       await tx.update(T).set({ status: body.status, position }).where(eq(T.id, id));
+      // Finishing a task is a measurement: 100% as of today, so earned value history shows it.
+      if (body.status === 'done' && t.status !== 'done' && t.percentComplete < 100) {
+        await this.recordProgress(tx, p, t, 100, today(), 'Task finished');
+      }
       if (t.status !== body.status) await this.audit(tx, p, 'pm_task.moved', id, { task: taskRef(t.taskNo), from: t.status, to: body.status });
       return this.detail(tx, id);
     });
+  }
+
+  /** Measure progress: percent complete as of a date. Kept as history for earned value. */
+  @Post('tasks/:id/progress')
+  async progress(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Progress)) body: z.infer<typeof Progress>) {
+    try {
+      return await this.db.forTenant(p.tenantId, async (tx) => {
+        const t = await this.mayWork(tx, p, id);
+        const asOf = body.asOf ?? today();
+        if (asOf > today()) throw new BadRequestException('Progress cannot be recorded for a future date');
+        if (t.status === 'done' && body.percent < 100) throw new BadRequestException('This task is done; reopen it before recording less than 100%');
+        if (body.percent < t.percentComplete && !body.note) throw new BadRequestException(`Progress is going down from ${t.percentComplete}%: add a note saying why`);
+        const [last] = await tx.select({ asOf: PU.asOf }).from(PU).where(eq(PU.taskId, id)).orderBy(desc(PU.asOf)).limit(1);
+        if (last && last.asOf > asOf) throw new BadRequestException(`Progress is already recorded as of ${last.asOf}; record this as of that date or later`);
+        await this.recordProgress(tx, p, t, body.percent, asOf, body.note ?? '');
+        return this.detail(tx, id);
+      });
+    } catch (err) {
+      ledgerError(err);
+    }
   }
 
   @Delete('tasks/:id')
@@ -210,13 +248,13 @@ export class PmController {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [ms, tasks] = await Promise.all([
         tx.select({ m: M, projectCode: P.code, projectName: P.name }).from(M).innerJoin(P, eq(P.id, M.projectId)).where(projectId ? eq(M.projectId, projectId) : undefined).orderBy(asc(M.dueOn)),
-        tx.select({ milestoneId: T.milestoneId, status: T.status, dueOn: T.dueOn }).from(T).where(sql`${T.milestoneId} is not null`),
+        tx.select({ milestoneId: T.milestoneId, status: T.status, dueOn: T.dueOn, budget: T.budget, percent: T.percentComplete }).from(T).where(sql`${T.milestoneId} is not null`),
       ]);
       const t = today();
       return ms.map(({ m, projectCode, projectName }) => {
         const mine = tasks.filter((x) => x.milestoneId === m.id);
         const done = mine.filter((x) => x.status === 'done').length;
-        return { ...m, projectCode, projectName, tasks: mine.length, done, progress: mine.length ? Math.round((done / mine.length) * 100) : 0, state: milestoneState(m, mine, t) };
+        return { ...m, projectCode, projectName, tasks: mine.length, done, progress: milestoneProgress(mine), state: milestoneState(m, mine, t) };
       });
     });
   }
@@ -389,6 +427,48 @@ export class PmController {
     });
   }
 
+  // ================================================================ earned value
+
+  /** The project's cost codes, for linking tasks to the budget. */
+  @Get('projects/:id/cost-codes')
+  costCodes(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.forTenant(p.tenantId, (tx) =>
+      tx.select({ id: CC.id, code: CC.code, description: CC.description, budget: CC.budget }).from(CC).where(eq(CC.projectId, id)).orderBy(asc(CC.code)),
+    );
+  }
+
+  /** Planned value, earned value and actual cost for one project, as of a date (default today). */
+  @Get('earned-value')
+  @Roles(...COMMERCIAL)
+  earnedValue(@CurrentUser() p: Principal, @Query('projectId') projectId?: string, @Query('asOf') asOfParam?: string) {
+    if (!projectId || !z.string().uuid().safeParse(projectId).success) throw new BadRequestException('Choose a project');
+    if (asOfParam && !isoDate.safeParse(asOfParam).success) throw new BadRequestException('asOf as YYYY-MM-DD');
+    const asOf = asOfParam ?? today();
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [project] = await tx.select({ id: P.id, code: P.code, name: P.name }).from(P).where(eq(P.id, projectId));
+      if (!project) throw new NotFoundException('Project not found');
+      const [tasks, history, codes, costs] = await Promise.all([
+        tx.select().from(T).where(eq(T.projectId, projectId)),
+        tx.select({ taskId: PU.taskId, asOf: PU.asOf, percent: PU.percent }).from(PU).innerJoin(T, eq(T.id, PU.taskId)).where(eq(T.projectId, projectId)).orderBy(asc(PU.asOf), asc(PU.createdAt)),
+        tx.select({ id: CC.id, code: CC.code, description: CC.description, budget: CC.budget }).from(CC).where(eq(CC.projectId, projectId)),
+        tx.select({ costCodeId: CE.costCodeId, date: CE.entryDate, amount: CE.amount }).from(CE).where(eq(CE.projectId, projectId)),
+      ]);
+      const evTasks: EvTask[] = tasks.map((t) => ({
+        id: t.id,
+        ref: taskRef(t.taskNo),
+        title: t.title,
+        costCodeId: t.costCodeId,
+        budget: t.budget,
+        startOn: t.startOn,
+        dueOn: t.dueOn,
+        percent: t.percentComplete,
+        completedOn: t.completedAt ? t.completedAt.toISOString().slice(0, 10) : null,
+        history: history.filter((h) => h.taskId === t.id),
+      }));
+      return { project, ...earnedValue({ tasks: evTasks, costs, codes, asOf, today: today() }) };
+    });
+  }
+
   // ================================================================ dashboard and workload
 
   @Get('dashboard')
@@ -499,6 +579,8 @@ export class PmController {
     if (b.startOn !== undefined) out.startOn = b.startOn;
     if (b.dueOn !== undefined) out.dueOn = b.dueOn;
     if (b.estimateHours !== undefined) out.estimateHours = b.estimateHours;
+    if (b.costCodeId !== undefined) out.costCodeId = b.costCodeId;
+    if (b.budget !== undefined) out.budget = b.budget;
     if (b.labels !== undefined) out.labels = b.labels;
     if (b.checklist !== undefined) out.checklist = b.checklist;
     if (b.dependsOn !== undefined) out.dependsOn = [...new Set(b.dependsOn)];
@@ -507,14 +589,15 @@ export class PmController {
 
   private loadTasks(tx: Tx, where?: ReturnType<typeof and>) {
     return tx
-      .select({ t: T, projectCode: P.code, projectName: P.name, assigneeName: U.fullName, milestoneName: M.name })
+      .select({ t: T, projectCode: P.code, projectName: P.name, assigneeName: U.fullName, milestoneName: M.name, costCode: CC.code })
       .from(T)
       .innerJoin(P, eq(P.id, T.projectId))
       .leftJoin(U, eq(U.id, T.assigneeId))
       .leftJoin(M, eq(M.id, T.milestoneId))
+      .leftJoin(CC, eq(CC.id, T.costCodeId))
       .where(where)
       .orderBy(asc(T.status), asc(T.position))
-      .then((rows) => rows.map((r) => ({ ...r.t, projectCode: r.projectCode, projectName: r.projectName, assigneeName: r.assigneeName, milestoneName: r.milestoneName }) as TaskRow));
+      .then((rows) => rows.map((r) => ({ ...r.t, projectCode: r.projectCode, projectName: r.projectName, assigneeName: r.assigneeName, milestoneName: r.milestoneName, costCode: r.costCode }) as TaskRow));
   }
 
   /** Reference, checklist progress, overdue, and what each task is waiting on. */
@@ -537,11 +620,23 @@ export class PmController {
     const rows = await this.loadTasks(tx, eq(T.id, id));
     if (!rows.length) throw new NotFoundException('Task not found');
     const [task] = await this.decorate(tx, rows);
-    const [comments, deps] = await Promise.all([
+    const [comments, deps, progress] = await Promise.all([
       tx.select({ id: C.id, body: C.body, createdAt: C.createdAt, authorName: U.fullName }).from(C).innerJoin(U, eq(U.id, C.authorId)).where(eq(C.taskId, id)).orderBy(asc(C.createdAt)),
       task!.dependsOn.length ? tx.select({ id: T.id, taskNo: T.taskNo, title: T.title, status: T.status }).from(T).where(inArray(T.id, task!.dependsOn)) : Promise.resolve([]),
+      tx.select({ id: PU.id, asOf: PU.asOf, percent: PU.percent, note: PU.note, createdAt: PU.createdAt, authorName: U.fullName }).from(PU).innerJoin(U, eq(U.id, PU.createdBy)).where(eq(PU.taskId, id)).orderBy(desc(PU.asOf), desc(PU.createdAt)),
     ]);
-    return { ...task!, comments, dependencies: deps.map((d) => ({ ...d, ref: taskRef(d.taskNo) })) };
+    return { ...task!, comments, dependencies: deps.map((d) => ({ ...d, ref: taskRef(d.taskNo) })), progress };
+  }
+
+  private async recordProgress(tx: Tx, p: Principal, t: PmTask, percent: number, asOf: string, note: string) {
+    await tx.insert(PU).values({ tenantId: p.tenantId, taskId: t.id, asOf, percent, note, createdBy: p.userId });
+    await tx.update(T).set({ percentComplete: percent }).where(eq(T.id, t.id));
+    await this.audit(tx, p, 'pm_task.progress', t.id, { task: taskRef(t.taskNo), from: t.percentComplete, to: percent, asOf, earned: new Decimal(t.budget).times(percent).div(100).toFixed(2) });
+  }
+
+  /** Budgets and cost codes are the commercial baseline: only managers set them. */
+  private budgetGuard(p: Principal, b: Partial<z.infer<typeof TaskFields>>) {
+    if ((b.budget !== undefined || b.costCodeId !== undefined) && !MANAGERS.includes(p.role)) throw new ForbiddenException('Only a project manager can set a task budget or cost code');
   }
 
   /** Managers work any task; others the tasks assigned to them or that they raised. */
