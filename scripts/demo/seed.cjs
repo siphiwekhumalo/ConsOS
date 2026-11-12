@@ -541,10 +541,18 @@ const step = (s) => console.log(`\n▸ ${s}`);
   await leave('E1010', 'sick', '2026-02-03', '2026-02-04');
   // Annual leave requested for later this month, waiting for approval.
   await api('foreman', 'POST', '/payroll/leave', { employeeId: staff[2].id, kind: 'annual', startsOn: day(-14), endsOn: day(-18) });
-  for (const [period, pay] of [['2026-01', '2026-01-25'], ['2026-02', '2026-02-25']]) {
+  const payrollBank = [];
+  for (const [period, pay, emp201On] of [['2026-01', '2026-01-25', '2026-02-06'], ['2026-02', '2026-02-25', '2026-03-06']]) {
     const run = await api('finance', 'POST', '/payroll/pay-runs', { period, payDate: pay });
-    await api('finance', 'POST', `/payroll/pay-runs/${run.id}/finalise`);
+    const done = await api('finance', 'POST', `/payroll/pay-runs/${run.id}/finalise`);
+    // Pay the wages on pay day and SARS (EMP201) before the 7th, as the bank statement shows.
+    const statutory = (Number(done.payeTotal) + Number(done.uifTotal) + Number(done.sdlTotal)).toFixed(2);
+    await api('finance', 'POST', '/finance/journals', { entryDate: pay, description: `Net wages ${period}`, lines: [{ accountId: acc('2250'), debit: done.netTotal }, { accountId: bank, credit: done.netTotal }] });
+    await api('finance', 'POST', '/finance/journals', { entryDate: emp201On, description: `SARS EMP201 ${period}`, lines: [{ accountId: acc('2200'), debit: statutory }, { accountId: bank, credit: statutory }] });
+    payrollBank.push({ txnDate: pay, description: `SALARIES ${period}`, amount: `-${done.netTotal}` }, { txnDate: emp201On, description: `SARS-PAYE EMP201 ${period}`, amount: `-${statutory}` });
   }
+  await api('finance', 'POST', `/finance/bank/${bank}/import`, { lines: payrollBank });
+  await api('finance', 'POST', `/finance/bank/${bank}/auto-match`);
 
   // ================================================================ a few manual project costs
   step('Site establishment costs and a project-level manual cost');
