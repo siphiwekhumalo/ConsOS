@@ -1,4 +1,5 @@
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { enter, reducedMotion } from '../lib/motion';
 import { AlertTriangle, CheckCircle2, Info, Loader2, OctagonAlert, Sparkles, X, type LucideIcon } from 'lucide-react';
 import { initials } from '../lib/format';
 
@@ -298,17 +299,58 @@ export function Tabs<T extends string>({
   value: T;
   onChange: (id: T) => void;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const [bar, setBar] = useState<{ left: number; width: number } | null>(null);
+  const [glide, setGlide] = useState(false);
+  const shownTab = useRef(value);
+  const ids = tabs.map((t) => t.id).join('|');
+
+  // Measure the selected tab so a single underline can slide to it.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const b = buttons.current.get(value);
+      setBar(b ? { left: b.offsetLeft, width: b.offsetWidth } : null);
+    };
+    measure();
+    // Counts load after the tabs render and change their widths: follow every tab's size.
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const ro = new ResizeObserver(measure);
+    buttons.current.forEach((b) => ro.observe(b));
+    return () => ro.disconnect();
+  }, [value, ids]);
+
+  // The underline is placed without sliding on first paint, and glides from then on.
+  useEffect(() => {
+    const t = requestAnimationFrame(() => setGlide(true));
+    return () => cancelAnimationFrame(t);
+  }, []);
+  // When the selected tab changes (not on mount), the newly shown content fades in.
+  useEffect(() => {
+    if (shownTab.current === value) return;
+    shownTab.current = value;
+    buttons.current.get(value)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    for (let el = list.current?.nextElementSibling; el; el = el.nextElementSibling) enter(el);
+  }, [value]);
+
   return (
-    <div className="mb-6 flex gap-6 overflow-x-auto border-b border-line" role="tablist">
+    <div ref={list} className="relative mb-6 flex gap-6 overflow-x-auto border-b border-line" role="tablist">
       {tabs.map((t) => (
         <button
           key={t.id}
+          ref={(el) => {
+            if (el) buttons.current.set(t.id, el);
+            else buttons.current.delete(t.id);
+          }}
           role="tab"
           aria-selected={value === t.id}
           onClick={() => onChange(t.id)}
           className={cx(
-            '-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 pb-3 pt-1 text-sm font-medium transition-colors',
-            value === t.id ? 'border-brand text-ink' : 'border-transparent text-ink-3 hover:text-ink-2',
+            '-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent pb-3 pt-1 text-sm font-medium transition-colors duration-200',
+            value === t.id ? 'text-ink' : 'text-ink-3 hover:text-ink-2',
           )}
         >
           {t.icon && <t.icon className="size-4" />}
@@ -318,6 +360,13 @@ export function Tabs<T extends string>({
           )}
         </button>
       ))}
+      {bar && (
+        <span
+          aria-hidden
+          className={cx('pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-brand', glide && 'transition-[transform,width] duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)]')}
+          style={{ transform: `translateX(${bar.left}px)`, width: bar.width }}
+        />
+      )}
     </div>
   );
 }
@@ -343,25 +392,45 @@ export function Dialog({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
-  if (!open) return null;
+
+  // Stay on screen briefly after closing so it can fade out, showing what it showed
+  // while open (the caller usually clears its content the moment it closes).
+  const [mounted, setMounted] = useState(open);
+  const last = useRef({ title, description, children });
+  if (open) last.current = { title, description, children };
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      return;
+    }
+    if (!mounted) return;
+    if (reducedMotion()) {
+      setMounted(false);
+      return;
+    }
+    const t = setTimeout(() => setMounted(false), 150);
+    return () => clearTimeout(t);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!open && !mounted) return null;
+  const shown = last.current;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[10vh]">
-      <div className="fixed inset-0 bg-[var(--overlay)] backdrop-blur-[2px]" onClick={onClose} />
+    <div className={cx('fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 pt-[10vh]', !open && 'pointer-events-none')} aria-hidden={!open || undefined}>
+      <div className={cx('fixed inset-0 bg-[var(--overlay)] backdrop-blur-[2px]', open ? 'anim-overlay-in' : 'anim-overlay-out pointer-events-none')} onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
-        className={cx('relative w-full rounded-2xl border border-line bg-surface shadow-pop', wide ? 'max-w-2xl' : 'max-w-lg')}
+        className={cx('relative w-full rounded-2xl border border-line bg-surface shadow-pop', wide ? 'max-w-2xl' : 'max-w-lg', open ? 'anim-pop-in' : 'anim-pop-out pointer-events-none')}
       >
         <div className="flex items-start justify-between border-b border-line px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-ink">{title}</h2>
-            {description && <p className="mt-0.5 text-sm text-ink-2">{description}</p>}
+            <h2 className="text-base font-semibold text-ink">{shown.title}</h2>
+            {shown.description && <p className="mt-0.5 text-sm text-ink-2">{shown.description}</p>}
           </div>
           <button onClick={onClose} className="rounded-md p-1 text-ink-3 hover:bg-surface-3 hover:text-ink" aria-label="Close">
             <X className="size-4" />
           </button>
         </div>
-        <div className="px-6 py-5">{children}</div>
+        <div className="px-6 py-5">{shown.children}</div>
       </div>
     </div>
   );
