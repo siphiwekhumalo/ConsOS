@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Gauge, MapPin, Plus, Truck, Wrench } from 'lucide-react';
+import { AlertTriangle, Gauge, LayoutDashboard, MapPin, Plus, Truck, Wrench } from 'lucide-react';
 import { api, type Asset, type AssetDetail, type AssetInput, type Me, type Project, type WorkOrder } from '../../api';
 import { useAsync } from '../../lib/useAsync';
-import { date, label, sentence, zar } from '../../lib/format';
+import { useSection } from '../../lib/section';
+import { date, label, plural, sentence, zar, zarCompact } from '../../lib/format';
+import { BarList, ChartCard } from '../../components/charts';
+import { ActionCentreCard } from '../../components/analytics';
 import { AmountInput, FormDialog, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Textarea, Th, Tr } from '../../components/ui';
 
@@ -23,7 +26,7 @@ type Tab = 'register' | 'work-orders';
 
 export function Fleet({ me }: { me: Me }) {
   const role = me.user.role;
-  const [tab, setTab] = useState<Tab>('register');
+  const [tab, setTab] = useSection<Tab>('/fleet', me);
   const assets = useAsync(() => api.plant.assets(), []);
   const workOrders = useAsync(() => api.plant.workOrders(), []);
   const projects = useAsync(() => api.projects(), []);
@@ -40,14 +43,20 @@ export function Fleet({ me }: { me: Me }) {
         eyebrow={<Badge tone="brand">Module 7</Badge>}
         actions={MANAGERS.includes(role) && <Button icon={Plus} onClick={() => setAdding(true)}>Add asset</Button>}
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Assets" icon={Truck} value={String(live.length)} hint={`${live.filter((a) => a.status === 'on_site').length} on site`} />
-        <Stat label="Out of service" icon={Wrench} value={String(live.filter((a) => a.status === 'broken_down' || a.status === 'under_maintenance').length)} hint={`${(workOrders.data ?? []).filter((w) => w.status === 'open' || w.status === 'in_progress').length} open work orders`} />
-        <Stat label="Service overdue" icon={Gauge} value={String(live.filter((a) => a.maintenance === 'overdue').length)} hint={`${live.filter((a) => a.maintenance === 'due_soon').length} due soon`} />
-        <Stat label="Documents expired" icon={AlertTriangle} value={String(live.filter((a) => a.compliance.some((c) => c.status === 'expired')).length)} hint={`${live.filter((a) => a.compliance.some((c) => c.status === 'expiring')).length} expiring within 30 days`} />
-      </div>
-      <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ id: 'register', label: 'Register', icon: Truck, count: live.length }, { id: 'work-orders', label: 'Work orders', icon: Wrench, count: workOrders.data?.length }]} />
+      <Tabs<Tab | ''>
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: '', label: 'Overview', icon: LayoutDashboard },
+          { id: 'register', label: 'Plant register', icon: Truck, count: live.length },
+          { id: 'work-orders', label: 'Work orders', icon: Wrench, count: workOrders.data?.length },
+        ]}
+      />
       {assets.error && <Alert>{assets.error}</Alert>}
+
+      {tab === '' && (
+        <FleetOverview live={live} loaded={Boolean(assets.data)} workOrders={workOrders.data ?? []} onOpen={setViewing} onOpenSection={setTab} />
+      )}
 
       {tab === 'register' && (
         <Card padded={false}>
@@ -98,6 +107,72 @@ export function Fleet({ me }: { me: Me }) {
 
       <AssetDialog asset={adding ? 'new' : null} onClose={() => setAdding(false)} onSaved={(a) => { reload(); setViewing(a.id); }} />
       <AssetDetailDialog id={viewing} me={me} projects={projects.data ?? []} onClose={() => setViewing(null)} onChanged={reload} />
+    </div>
+  );
+}
+
+/** The fleet dashboard: availability, utilisation, maintenance and statutory documents. */
+function FleetOverview({ live, loaded, workOrders, onOpen, onOpenSection }: { live: Asset[]; loaded: boolean; workOrders: WorkOrder[]; onOpen: (id: string) => void; onOpenSection: (s: Tab) => void }) {
+  const alerts = useAsync(() => api.analytics.alerts(), []);
+  const yearAgo = new Date(Date.now() - 365 * 86_400_000).toISOString().slice(0, 10);
+  const openWos = workOrders.filter((w) => w.status === 'open' || w.status === 'in_progress');
+  const done = workOrders.filter((w) => w.status === 'completed' && (w.completedOn ?? '') >= yearAgo);
+  const maintCost = done.reduce((s, w) => s + Number(w.labourCost) + Number(w.partsCost), 0);
+  const downtime = done.reduce((s, w) => s + Number(w.downtimeHours), 0);
+  const docs = live.flatMap((a) => a.compliance.map((c) => ({ ...c, asset: a }))).sort((x, y) => x.daysLeft - y.daysLeft);
+  const avgUtil = live.length ? live.reduce((s, a) => s + Number(a.utilisation30d ?? 0), 0) / live.length : 0;
+  const sk = <Skeleton className="h-7 w-12" />;
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Assets" icon={Truck} value={loaded ? String(live.length) : sk} hint={`${live.filter((a) => a.status === 'on_site').length} on site · ${live.filter((a) => a.status === 'available').length} in the yard`} />
+        <Stat label="Utilisation, 30 days" icon={Gauge} value={loaded ? `${avgUtil.toFixed(0)}%` : sk} hint="days charged to a project, average across the fleet" />
+        <Stat label="Out of service" icon={Wrench} value={loaded ? String(live.filter((a) => a.status === 'broken_down' || a.status === 'under_maintenance').length) : sk} hint={`${plural(openWos.length, 'open work order')} · ${plural(live.filter((a) => a.maintenance === 'overdue').length, 'service')} overdue`} />
+        <Stat label="Maintenance, 12 months" icon={AlertTriangle} value={zarCompact(maintCost)} hint={`${plural(downtime, 'hour')} of downtime on ${plural(done.length, 'completed job')}`} />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        <ChartCard
+          title="Utilisation by machine"
+          subtitle="Share of the last 30 days each machine was charged to a project"
+          table={{ columns: ['Asset', 'Status', 'Location', 'Utilisation'], rows: live.map((a) => [`${a.assetNo} ${a.name}`, STATUS[a.status]!.text, a.projectCode ?? 'Yard', a.utilisation30d ? `${a.utilisation30d}%` : '—']) }}
+        >
+          {!loaded ? <Skeleton className="h-40" /> : live.length === 0 ? <p className="text-sm text-ink-2">No plant registered yet.</p> : (
+            <BarList
+              rows={[...live].sort((a, b) => Number(b.utilisation30d ?? 0) - Number(a.utilisation30d ?? 0)).map((a) => ({ label: `${a.assetNo} · ${a.name}`, value: Number(a.utilisation30d ?? 0), note: `${STATUS[a.status]!.text}${a.projectCode ? ` on ${a.projectCode}` : ''}` }))}
+              format={(v) => `${v.toFixed(0)}%`}
+            />
+          )}
+        </ChartCard>
+        <ActionCentreCard data={alerts.data} error={alerts.error} modules={['plant']} title="Needs attention" />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        <Card>
+          <CardHeader title="Statutory documents" subtitle="Licence discs, roadworthies, load tests and calibrations expired or due within 30 days" />
+          {docs.length === 0 ? <p className="mt-3 text-sm text-ink-2">All documents are current.</p> : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {docs.map((d) => (
+                <li key={`${d.asset.id}-${d.kind}`} className="flex items-center justify-between gap-3">
+                  <button className="text-left hover:underline" onClick={() => onOpen(d.asset.id)}><span className="font-mono text-xs text-ink-3">{d.asset.assetNo}</span> <span className="font-medium">{DOC[d.kind]}</span></button>
+                  <StatusPill status={d.status === 'expired' ? 'critical' : 'warning'}>{d.status === 'expired' ? `Expired ${date(d.expiry)}` : `Expires ${date(d.expiry)}`}</StatusPill>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card>
+          <CardHeader title="Open work orders" subtitle="Breakdowns, repairs and services not yet completed" actions={<Button size="sm" variant="ghost" onClick={() => onOpenSection('work-orders')}>All work orders</Button>} />
+          {openWos.length === 0 ? <p className="mt-3 text-sm text-ink-2">No open work orders.</p> : (
+            <ul className="mt-3 space-y-2 text-sm">
+              {openWos.map((w) => (
+                <li key={w.id} className="flex items-start justify-between gap-3">
+                  <span><span className="font-mono text-xs text-ink-3">{w.number}</span> <span className="font-medium">{w.assetNo}</span> <span className="text-ink-2">{w.description}</span></span>
+                  <Badge tone={w.kind === 'breakdown' ? 'critical' : 'warning'}>{sentence(w.kind)} · {sentence(w.status)}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

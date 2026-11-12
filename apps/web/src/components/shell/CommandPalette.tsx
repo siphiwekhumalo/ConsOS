@@ -31,7 +31,11 @@ export function CommandPalette({ open, onClose, groups }: { open: boolean; onClo
 
   const entries = useMemo<Entry[]>(() => {
     const pages = groups.flatMap((g) =>
-      g.items.map((i) => ({ id: i.path, label: i.label, hint: i.description, icon: i.icon, to: i.path, section: 'Go to' })),
+      g.items.flatMap((i) => [
+        { id: i.path, label: i.label, hint: i.description, icon: i.icon, to: i.path, section: 'Go to' },
+        // Each module page: "Finance & CVR › Payables".
+        ...(i.sections ?? []).filter((s) => s.id).map((s) => ({ id: `${i.path}/${s.id}`, label: `${i.label} › ${s.label}`, hint: i.label, icon: s.icon, to: `${i.path}/${s.id}`, section: 'Go to' })),
+      ]),
     );
     const projs = projects.map((p) => ({
       id: p.id,

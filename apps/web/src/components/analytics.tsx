@@ -33,28 +33,40 @@ const MODULE_LABEL: Record<string, string> = {
   crm: 'CRM',
 };
 
-export function ActionCentreCard({ data, error, limit, title = 'Action centre' }: { data?: ActionCentre; error?: string | null; limit?: number; title?: string }) {
+export function ActionCentreCard({
+  data: all,
+  error,
+  limit,
+  title = 'Action centre',
+  modules,
+}: {
+  data?: ActionCentre;
+  error?: string | null;
+  limit?: number;
+  title?: string;
+  /** Only these modules' items (a module dashboard). */
+  modules?: string[];
+}) {
+  const data = all && modules ? filterAlerts(all, modules) : all;
   const shown = limit ? data?.alerts.slice(0, limit) : data?.alerts;
   return (
     <Card padded={false}>
       <div className="p-5 pb-3">
         <CardHeader
           title={title}
-          subtitle={limit ? 'Most urgent first' : 'Exceptions across every module you can see, most urgent first. Each one clears itself when the underlying work is done.'}
-          actions={
-            data && (
-              <div className="flex gap-1.5">
-                {(['critical', 'warning', 'info'] as const).map((s) =>
-                  data.counts[s] ? (
-                    <Badge key={s} tone={SEVERITY[s].tone}>
-                      {data.counts[s]} {SEVERITY[s].label.toLowerCase()}
-                    </Badge>
-                  ) : null,
-                )}
-              </div>
-            )
-          }
+          subtitle={limit || modules ? 'Most urgent first; each clears itself when the work is done' : 'Exceptions across every module you can see, most urgent first. Each one clears itself when the underlying work is done.'}
         />
+        {data && data.alerts.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {(['critical', 'warning', 'info'] as const).map((s) =>
+              data.counts[s] ? (
+                <Badge key={s} tone={SEVERITY[s].tone}>
+                  {data.counts[s]} {SEVERITY[s].label.toLowerCase()}
+                </Badge>
+              ) : null,
+            )}
+          </div>
+        )}
       </div>
       {error ? (
         <p className="px-5 pb-5 text-sm text-critical-ink">{error}</p>
@@ -66,7 +78,7 @@ export function ActionCentreCard({ data, error, limit, title = 'Action centre' }
         </div>
       ) : (
         <ul className="divide-y divide-line border-t border-line">
-          {shown!.map((a) => <AlertRow key={a.id} alert={a} />)}
+          {shown!.map((a) => <AlertRow key={a.id} alert={a} showModule={!modules || modules.length > 1} />)}
           {limit && data.alerts.length > limit && (
             <li className="px-5 py-3 text-[13px]">
               <Link to="/analytics" className="font-medium text-brand hover:underline">
@@ -80,7 +92,13 @@ export function ActionCentreCard({ data, error, limit, title = 'Action centre' }
   );
 }
 
-function AlertRow({ alert: a }: { alert: ActionAlert }) {
+function filterAlerts(all: ActionCentre, modules: string[]): ActionCentre {
+  const alerts = all.alerts.filter((a) => modules.includes(a.module));
+  const count = (s: ActionAlert['severity']) => alerts.filter((a) => a.severity === s).length;
+  return { ...all, alerts, counts: { critical: count('critical'), warning: count('warning'), info: count('info') } };
+}
+
+function AlertRow({ alert: a, showModule }: { alert: ActionAlert; showModule: boolean }) {
   const s = SEVERITY[a.severity];
   const Icon = s.icon;
   return (
@@ -94,7 +112,7 @@ function AlertRow({ alert: a }: { alert: ActionAlert }) {
           </div>
           {a.detail && <div className="mt-0.5 line-clamp-2 text-[13px] text-ink-2">{a.detail}</div>}
         </div>
-        <span className="hidden shrink-0 text-xs text-ink-3 sm:block">{MODULE_LABEL[a.module] ?? a.module}</span>
+        {showModule && <span className="hidden shrink-0 text-xs text-ink-3 sm:block">{MODULE_LABEL[a.module] ?? a.module}</span>}
         <ArrowUpRight className="size-4 shrink-0 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
       </Link>
     </li>

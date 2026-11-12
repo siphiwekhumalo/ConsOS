@@ -41,6 +41,35 @@ const intParam = (v: string | undefined, def: number, min: number, max: number) 
   return n;
 };
 const sumOf = (rows: { v: string }[]) => rows.reduce((s, r) => s.plus(r.v), new Decimal(0)).toFixed(2);
+/** Where each alert is dealt with: the module section in the web app (project alerts keep their project link). */
+const SECTION_LINK: Record<string, string> = {
+  'ar.overdue': '/finance/receivables',
+  'ap.due': '/finance/payables',
+  'ap.drafts': '/finance/payables',
+  'bank.unmatched': '/finance/banking',
+  'period.lock': '/finance/ledger',
+  'po.awaiting': '/procurement/orders',
+  'po.late': '/procurement/orders',
+  'suppliers.bbbee': '/procurement/suppliers',
+  'stores.reorder': '/procurement/stores',
+  'plant.compliance_expired': '/fleet/register',
+  'plant.compliance_expiring': '/fleet/register',
+  'plant.maintenance': '/fleet/register',
+  'plant.down': '/fleet/work-orders',
+  'hse.unreported': '/hse/incidents',
+  'hse.uninvestigated': '/hse/incidents',
+  'hse.actions': '/hse/actions',
+  'quality.ncrs': '/hse/ncrs',
+  'people.tickets_expired': '/payroll/employees',
+  'people.tickets_expiring': '/payroll/employees',
+  'people.timesheets': '/payroll/time',
+  'people.leave': '/payroll/leave',
+  'payroll.tax_tables': '/payroll/runs',
+  'payroll.checks': '/payroll/runs',
+  'crm.closing': '/crm/pipeline',
+  'crm.follow_ups': '/crm/activities',
+};
+
 /** "R 852 035" for amounts inside alert text (the structured `amount` field keeps cents). */
 const rands = (v: string) => `R ${Math.round(Number(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}`;
 const plural =(n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -174,7 +203,7 @@ export class AnalyticsController {
       if (can('mod_hse', ['owner', 'admin', 'project_manager', 'finance', 'site_foreman', 'viewer'])) out.push(...(await this.hseAlerts(tx, t)));
       if (can('mod_payroll', WORKFORCE)) out.push(...(await this.workforceAlerts(tx, t, p.role)));
       if (can('mod_crm', COMMERCIAL)) out.push(...(await this.crmAlerts(tx, t)));
-      const ranked = rankAlerts(out);
+      const ranked = rankAlerts(out).map((a) => ({ ...a, link: SECTION_LINK[a.id.startsWith('payroll.checks.') ? 'payroll.checks' : a.id] ?? a.link }));
       return { asAt: t, counts: { critical: ranked.filter((a) => a.severity === 'critical').length, warning: ranked.filter((a) => a.severity === 'warning').length, info: ranked.filter((a) => a.severity === 'info').length }, alerts: ranked };
     });
   }

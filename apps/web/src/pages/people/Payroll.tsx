@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, CalendarDays, Clock, FileText, Lock, Plus, Settings, Trash2, Users, Wallet } from 'lucide-react';
+import { BadgeCheck, CalendarDays, Clock, FileText, LayoutDashboard, Lock, Plus, Settings, Trash2, Users, Wallet } from 'lucide-react';
 import { api, type EmployeeDetail, type EmployeeInput, type EmployeeView, type LeaveRequest, type Me, type PayRun, type Project, type TimeEntry } from '../../api';
 import { useAsync } from '../../lib/useAsync';
-import { date, sentence, zar } from '../../lib/format';
+import { useSection } from '../../lib/section';
+import { date, plural, sentence, zar, zarCompact } from '../../lib/format';
+import { BarList, ChartCard } from '../../components/charts';
+import { ActionCentreCard } from '../../components/analytics';
 import { AmountInput, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Th, Tr, cx } from '../../components/ui';
 
@@ -15,7 +18,7 @@ const LEAVE_KINDS: LeaveRequest['kind'][] = ['annual', 'sick', 'family_responsib
 export function Payroll({ me }: { me: Me }) {
   const role = me.user.role;
   const payroll = PAYROLL.includes(role);
-  const [tab, setTab] = useState<Tab>('employees');
+  const [tab, setTab] = useSection<Tab>('/payroll', me);
   const employees = useAsync(() => api.payroll.employees(), []);
   const projects = useAsync(() => api.projects(), []);
   const active = (employees.data ?? []).filter((e) => e.status === 'active');
@@ -27,14 +30,11 @@ export function Payroll({ me }: { me: Me }) {
         description="Employees and their tickets, site timesheets, BCEA leave, and monthly payroll with PAYE, UIF and SDL. Finalised payroll charges labour to projects and posts to the ledger."
         eyebrow={<Badge tone="brand">Module 1</Badge>}
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Active employees" icon={Users} value={String(active.length)} hint={`${active.filter((e) => e.payBasis === 'hourly').length} hourly · ${active.filter((e) => e.payBasis === 'monthly').length} monthly`} />
-        <Stat label="Expired tickets" icon={BadgeCheck} value={String(active.filter((e) => e.expiredCertifications?.length).length)} hint={`${active.filter((e) => e.expiringCertifications?.length).length} people with tickets expiring in 30 days`} />
-      </div>
-      <Tabs<Tab>
+      <Tabs<Tab | ''>
         value={tab}
         onChange={setTab}
         tabs={[
+          { id: '', label: 'Overview', icon: LayoutDashboard },
           { id: 'employees', label: 'Employees', icon: Users, count: active.length },
           { id: 'time', label: 'Timesheets', icon: Clock },
           { id: 'leave', label: 'Leave', icon: CalendarDays },
@@ -43,11 +43,73 @@ export function Payroll({ me }: { me: Me }) {
         ]}
       />
       {employees.error && <Alert>{employees.error}</Alert>}
+      {tab === '' && <PeopleOverview me={me} active={active} loaded={Boolean(employees.data)} />}
       {tab === 'employees' && <Employees me={me} list={employees.data} reload={employees.reload} />}
       {tab === 'time' && <Timesheets me={me} employees={active} projects={projects.data ?? []} />}
       {tab === 'leave' && <Leave me={me} employees={active} />}
       {tab === 'runs' && payroll && <PayRuns />}
       {tab === 'settings' && <PayrollSettingsCard />}
+    </div>
+  );
+}
+
+// =========================================================================== overview
+
+const when = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | undefined> => (allowed ? load() : Promise.resolve(undefined));
+
+/** The people dashboard: the workforce and its tickets for everyone; pay for payroll staff; approvals for approvers. */
+function PeopleOverview({ me, active, loaded }: { me: Me; active: EmployeeView[]; loaded: boolean }) {
+  const payroll = PAYROLL.includes(me.user.role);
+  const approver = APPROVERS.includes(me.user.role);
+  const runs = useAsync(() => when(payroll, () => api.payroll.runs()), [payroll]);
+  const pendingTime = useAsync(() => when(approver, () => api.payroll.timesheets({ status: 'submitted' })), [approver]);
+  const leave = useAsync(() => when(approver, () => api.payroll.leave()), [approver]);
+  const alerts = useAsync(() => api.analytics.alerts(), []);
+  const finalised = (runs.data ?? []).filter((r) => r.status === 'finalised').sort((a, b) => a.period.localeCompare(b.period));
+  const last = finalised.at(-1);
+  const byOccupation = new Map<string, number>();
+  for (const e of active) byOccupation.set(e.occupation, (byOccupation.get(e.occupation) ?? 0) + 1);
+  const expired = active.filter((e) => e.expiredCertifications?.length);
+  const expiring = active.filter((e) => e.expiringCertifications?.length);
+  const sk = <Skeleton className="h-7 w-16" />;
+  const pendingHours = (pendingTime.data ?? []).reduce((s, t) => s + Number(t.normalHours) + Number(t.overtimeHours) + Number(t.sundayHours), 0);
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Active employees" icon={Users} value={loaded ? String(active.length) : sk} hint={`${active.filter((e) => e.payBasis === 'hourly').length} hourly · ${active.filter((e) => e.payBasis === 'monthly').length} monthly`} />
+        <Stat label="Expired tickets" icon={BadgeCheck} value={loaded ? String(expired.length) : sk} hint={`${plural(expiring.length, 'person', 'people')} with tickets expiring in 30 days`} />
+        {approver && <Stat label="Timesheets to approve" icon={Clock} value={pendingTime.data ? String(pendingTime.data.length) : sk} hint={pendingTime.data ? `${pendingHours.toLocaleString('en-ZA')} hours` : ''} />}
+        {approver && <Stat label="Leave to decide" icon={CalendarDays} value={leave.data ? String(leave.data.filter((l) => l.status === 'requested').length) : sk} hint="requests waiting" />}
+      </div>
+      {payroll && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label="Last payroll, gross" icon={Wallet} value={runs.data ? (last ? zarCompact(last.grossTotal) : '—') : sk} hint={last ? `${last.period}, paid ${date(last.payDate)}` : 'no finalised run yet'} />
+          <Stat label="Net pay" icon={Wallet} value={runs.data ? (last ? zarCompact(last.netTotal) : '—') : sk} hint="to employees' bank accounts" />
+          <Stat label="PAYE, UIF and SDL" icon={FileText} value={runs.data ? (last ? zarCompact(Number(last.payeTotal) + Number(last.uifTotal) + Number(last.sdlTotal)) : '—') : sk} hint="EMP201 to SARS by the 7th" />
+          <Stat label="Draft pay runs" icon={Lock} value={runs.data ? String(runs.data.filter((r) => r.status === 'draft').length) : sk} hint="waiting to be finalised" />
+        </div>
+      )}
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        <div className="space-y-6">
+        {payroll && (
+          <ChartCard
+            title="Payroll by month"
+            subtitle="Gross pay of finalised runs"
+            table={{ columns: ['Period', 'Gross', 'PAYE', 'UIF', 'SDL', 'Net'], rows: finalised.map((r) => [r.period, zar(r.grossTotal), zar(r.payeTotal), zar(r.uifTotal), zar(r.sdlTotal), zar(r.netTotal)]) }}
+          >
+            {!runs.data ? <Skeleton className="h-32" /> : finalised.length === 0 ? <p className="text-sm text-ink-2">No finalised pay runs yet.</p> : (
+              <BarList rows={finalised.slice(-12).map((r) => ({ label: r.period, value: Number(r.grossTotal), note: `net ${zar(r.netTotal)}` }))} format={(v) => zar(v)} />
+            )}
+          </ChartCard>
+        )}
+        <ActionCentreCard data={alerts.data} error={alerts.error} modules={['people']} title="Needs attention" />
+        </div>
+        <ChartCard title="Workforce by occupation" subtitle="Active employees" table={{ columns: ['Occupation', 'People'], rows: [...byOccupation].map(([k, v]) => [k, v]) }}>
+          {!loaded ? <Skeleton className="h-32" /> : active.length === 0 ? <p className="text-sm text-ink-2">No employees yet.</p> : (
+            <BarList rows={[...byOccupation].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }))} format={(v) => String(v)} />
+          )}
+        </ChartCard>
+      </div>
     </div>
   );
 }

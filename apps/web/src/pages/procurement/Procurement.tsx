@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Award, Building2, FileQuestion, HardHat, Settings, ShoppingCart, Warehouse } from 'lucide-react';
+import { Award, Building2, Clock, FileQuestion, HardHat, LayoutDashboard, Settings, ShieldAlert, ShoppingCart, Truck, Wallet, Warehouse } from 'lucide-react';
 import { api, type Me, type Party } from '../../api';
 import { useAsync } from '../../lib/useAsync';
-import { date, zar } from '../../lib/format';
+import { useSection } from '../../lib/section';
+import { date, zar, zarCompact } from '../../lib/format';
+import { ActionCentreCard } from '../../components/analytics';
 import { AmountInput } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, PageHeader, Skeleton, Stat, StatusPill, Table, Tabs, Td, Th, Tr } from '../../components/ui';
 import { BarList, ChartCard, ORDINAL } from '../../components/charts';
@@ -20,7 +22,7 @@ const BUYERS = ['owner', 'admin', 'project_manager', 'finance'];
 export function Procurement({ me }: { me: Me }) {
   const role = me.user.role;
   const buyer = BUYERS.includes(role);
-  const [tab, setTab] = useState<Tab>('orders');
+  const [tab, setTab] = useSection<Tab>('/procurement', me);
   const suppliers = useAsync(() => api.procurement.suppliers(), []);
   const projects = useAsync(() => api.projects(), []);
   const accounts = useAsync(() => api.procurement.accounts(), []);
@@ -33,10 +35,11 @@ export function Procurement({ me }: { me: Me }) {
         description="Requisitions and purchase orders with approval limits, quotes compared side by side, goods received on site or into stores, three-way invoice matching, stores and stock control, subcontract payment certificates and B-BBEE procurement spend."
         eyebrow={<Badge tone="brand">Module 5</Badge>}
       />
-      <Tabs<Tab>
+      <Tabs<Tab | ''>
         value={tab}
         onChange={setTab}
         tabs={[
+          { id: '', label: 'Overview', icon: LayoutDashboard },
           { id: 'orders', label: 'Purchase orders', icon: ShoppingCart },
           ...(role !== 'viewer' ? [{ id: 'stores' as Tab, label: 'Stores', icon: Warehouse }] : []),
           ...(buyer
@@ -51,6 +54,7 @@ export function Procurement({ me }: { me: Me }) {
         ]}
       />
       {suppliers.error && <Alert>{suppliers.error}</Alert>}
+      {tab === '' && <ProcurementOverview buyer={buyer} />}
       {tab === 'orders' && <Orders me={me} suppliers={suppliers.data ?? []} projects={projects.data ?? []} accounts={accounts.data ?? []} />}
       {tab === 'stores' && <Stores me={me} projects={projects.data ?? []} />}
       {tab === 'rfqs' &&<Rfqs suppliers={suppliers.data ?? []} projects={projects.data ?? []} accounts={accounts.data ?? []} />}
@@ -65,6 +69,89 @@ export function Procurement({ me }: { me: Me }) {
       {tab === 'settings' && <ApprovalSettings />}
       <PartyDialog kind="supplier" via="procurement" party={party === 'new' ? null : party} open={party !== null} onClose={() => setParty(null)} onSaved={() => void suppliers.reload()} />
     </div>
+  );
+}
+
+const when = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | undefined> => (allowed ? load() : Promise.resolve(undefined));
+
+/** The procurement dashboard: orders, deliveries, stores and, for buyers, spend and B-BBEE. */
+function ProcurementOverview({ buyer }: { buyer: boolean }) {
+  const yearAgo = `${Number(today().slice(0, 4)) - 1}${today().slice(4)}`;
+  const orders = useAsync(() => api.procurement.orders(), []);
+  const valuation = useAsync(() => api.inventory.valuation(), []);
+  const reorder = useAsync(() => api.inventory.reorder(), []);
+  const spend = useAsync(() => when(buyer, () => api.procurement.bbbee(yearAgo, today())), [buyer]);
+  const alerts = useAsync(() => api.analytics.alerts(), []);
+  const list = orders.data ?? [];
+  const awaiting = list.filter((o) => o.status === 'submitted');
+  const open = list.filter((o) => o.status === 'approved' && o.delivery !== 'received');
+  const late = open.filter((o) => o.requiredBy && o.requiredBy < today());
+  const sum = (xs: { subtotal: string }[]) => xs.reduce((s, o) => s + Number(o.subtotal), 0);
+  const byStore = new Map<string, number>();
+  for (const r of valuation.data?.rows ?? []) byStore.set(`${r.code} · ${r.name}`, (byStore.get(`${r.code} · ${r.name}`) ?? 0) + Number(r.value));
+  const sk = <Skeleton className="h-7 w-20" />;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Awaiting approval" icon={Clock} value={orders.data ? String(awaiting.length) : sk} hint={orders.data ? `${zarCompact(sum(awaiting))} excl. VAT` : ''} />
+        <Stat label="Open orders" icon={ShoppingCart} value={orders.data ? String(open.length) : sk} hint={orders.data ? `${zarCompact(sum(open))} approved, not fully delivered` : ''} />
+        <Stat label="Late deliveries" icon={Truck} value={orders.data ? String(late.length) : sk} hint="past the required-by date" />
+        <Stat label="Stock on hand" icon={Warehouse} value={valuation.data ? zarCompact(valuation.data.total) : sk} hint={reorder.data ? `${reorder.data.length} item${reorder.data.length === 1 ? '' : 's'} to reorder` : ''} />
+      </div>
+      {buyer && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label="Spend, last 12 months" icon={Wallet} value={spend.data ? zarCompact(spend.data.totalSpend) : sk} hint="approved supplier invoices, excl. VAT" />
+          <Stat label="B-BBEE recognised spend" icon={Award} value={spend.data?.recognisedPct ? `${spend.data.recognisedPct}%` : spend.data ? '—' : sk} hint={spend.data ? `${zarCompact(spend.data.recognisedSpend)} recognised` : ''} />
+          <Stat label="Active suppliers" icon={Building2} value={spend.data ? String(spend.data.suppliers.length) : sk} hint="with spend in the period" />
+          <Stat label="Non-compliant spend" icon={ShieldAlert} value={spend.data ? zarCompact(spend.data.suppliers.filter((s) => !s.recognitionPct).reduce((x, s) => x + Number(s.spend), 0)) : sk} hint="suppliers without a valid certificate" />
+        </div>
+      )}
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        {buyer && (
+          <ChartCard
+            title="Spend by supplier"
+            subtitle="Last 12 months, excl. VAT"
+            table={{ columns: ['Supplier', 'B-BBEE', 'Spend'], rows: (spend.data?.suppliers ?? []).map((s) => [s.supplierName, s.recognitionPct ? `Level ${s.level}` : 'Not recognised', zar(s.spend)]) }}
+          >
+            {!spend.data ? <Skeleton className="h-40" /> : spend.data.suppliers.length === 0 ? <p className="text-sm text-ink-2">No approved supplier invoices yet.</p> : (
+              <BarList
+                rows={[...spend.data.suppliers].sort((a, b) => Number(b.spend) - Number(a.spend)).slice(0, 8).map((s) => ({ label: s.supplierName, value: Number(s.spend), note: s.recognitionPct ? `B-BBEE level ${s.level}` : 'not B-BBEE recognised' }))}
+                format={(v) => zar(v)}
+              />
+            )}
+          </ChartCard>
+        )}
+        <ChartCard title="Stock value by store" subtitle="Weighted average cost" table={{ columns: ['Store', 'Value'], rows: [...byStore].map(([k, v]) => [k, zar(v)]) }}>
+          {!valuation.data ? <Skeleton className="h-40" /> : byStore.size === 0 ? <p className="text-sm text-ink-2">Nothing in stores yet.</p> : (
+            <BarList rows={[...byStore].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }))} format={(v) => zar(v)} />
+          )}
+        </ChartCard>
+        {!buyer && <ReorderCard rows={reorder.data} />}
+      </div>
+      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr] xl:items-start">
+        <ActionCentreCard data={alerts.data} error={alerts.error} modules={['procurement', 'stores']} title="Needs attention" />
+        {buyer && <ReorderCard rows={reorder.data} />}
+      </div>
+    </div>
+  );
+}
+
+function ReorderCard({ rows }: { rows?: Awaited<ReturnType<typeof api.inventory.reorder>> }) {
+  return (
+    <Card>
+      <CardHeader title="Reorder" subtitle="At or below the reorder level, across all stores" />
+      {!rows ? <Skeleton className="mt-3 h-16" /> : rows.length === 0 ? <p className="mt-3 text-sm text-ink-2">Everything is above its reorder level.</p> : (
+        <ul className="mt-3 space-y-2 text-sm">
+          {rows.map((r) => (
+            <li key={r.itemId} className="flex items-center justify-between gap-3">
+              <span><span className="font-medium">{r.name}</span> <span className="text-ink-3">· {Number(r.onHand)} of {Number(r.reorderLevel)} {r.unit}</span></span>
+              <Badge tone="warning">Order {Number(r.suggestedOrder)}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
