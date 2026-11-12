@@ -1,0 +1,568 @@
+/**
+ * ConstructOS demo company: a fully worked, fictional contractor that exercises
+ * every module through the real API, so all of the business rules apply.
+ *
+ *   pnpm demo:seed                      # company "demo"
+ *   pnpm demo:seed -- --slug=demo2      # another copy
+ *
+ * Needs the stack running (API reachable at CONSTRUCTOS_API, default
+ * http://localhost:3000) and DATABASE_URL_OWNER (read from .env by the script
+ * runner). Creates the company and its users directly, then does everything
+ * else as those users through the API. A random password is printed once at
+ * the end; it is not stored anywhere else.
+ *
+ * Every company, person, ID number and figure here is invented.
+ */
+const { createRequire } = require('node:module');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const postgres = createRequire(path.join(ROOT, 'packages/db/package.json'))('postgres');
+const { hash } = createRequire(path.join(ROOT, 'apps/api-core/package.json'))('@node-rs/argon2');
+
+const API = (process.env.CONSTRUCTOS_API ?? 'http://localhost:3000').replace(/\/$/, '');
+const OWNER_URL = process.env.DATABASE_URL_OWNER;
+const SLUG = (process.argv.find((a) => a.startsWith('--slug=')) ?? '--slug=demo').slice(7).toLowerCase();
+
+// ----------------------------------------------------------------- helpers
+
+/** Deterministic pseudo-random numbers, so every run builds the same company. */
+let seed = 20261113;
+const rand = () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const between = (lo, hi) => lo + Math.floor(rand() * (hi - lo + 1));
+const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+
+const TODAY = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
+const day = (n) => new Date(TODAY.getTime() - n * 86_400_000).toISOString().slice(0, 10); // n days ago
+const at = (n, hour = 9) => new Date(TODAY.getTime() - n * 86_400_000 + hour * 3_600_000).toISOString();
+const isWeekday = (iso) => ![0, 6].includes(new Date(`${iso}T00:00:00Z`).getUTCDay());
+const weekdaysBetween = (from, to) => {
+  const out = [];
+  for (let t = Date.parse(`${from}T00:00:00Z`); t <= Date.parse(`${to}T00:00:00Z`); t += 86_400_000) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    if (isWeekday(d)) out.push(d);
+  }
+  return out;
+};
+/** The last day of each of the `n` completed months before today, oldest first. */
+const monthEnds = (n) => {
+  const out = [];
+  for (let i = n; i >= 1; i--) out.push(new Date(Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth() - i + 1, 0)).toISOString().slice(0, 10));
+  return out;
+};
+
+const tokens = {};
+let calls = 0;
+async function api(who, method, p, body) {
+  calls++;
+  const res = await fetch(`${API}/api/v1${p}`, {
+    method,
+    headers: { authorization: `Bearer ${tokens[who]}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && !api.retrying) {
+    // Tokens last 15 minutes; sign in again and retry once.
+    api.retrying = true;
+    await login(who);
+    api.retrying = false;
+    return api(who, method, p, body);
+  }
+  if (!res.ok) throw new Error(`${who} ${method} ${p} -> ${res.status}: ${JSON.stringify(json).slice(0, 300)}`);
+  return json;
+}
+let PASSWORD;
+const USERS = {
+  owner: { name: 'Nomvula Dlamini', role: 'owner' },
+  finance: { name: 'Johan van der Merwe', role: 'finance' },
+  pm: { name: 'Ayanda Nkosi', role: 'project_manager' },
+  pm2: { name: 'Priya Naidoo', role: 'project_manager' },
+  foreman: { name: 'Thabo Mahlangu', role: 'site_foreman' },
+  viewer: { name: 'Grace Mokoena', role: 'viewer' },
+};
+const emailOf = (k) => `${USERS[k].name.toLowerCase().replace(/[^a-z]+/g, '.')}@demo.constructos.test`;
+async function login(who) {
+  const res = await fetch(`${API}/api/v1/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tenant: SLUG, email: emailOf(who), password: PASSWORD }) });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`Sign-in failed for ${who}: ${JSON.stringify(json)}`);
+  tokens[who] = json.accessToken;
+}
+const step = (s) => console.log(`\n▸ ${s}`);
+
+// ----------------------------------------------------------------- run
+
+(async () => {
+  if (!OWNER_URL) throw new Error('DATABASE_URL_OWNER is not set (run through "pnpm demo:seed" so .env is loaded)');
+  const health = await fetch(`${API}/api/v1/health`).catch(() => null);
+  if (!health?.ok) throw new Error(`The API is not reachable at ${API}. Start the stack, or set CONSTRUCTOS_API.`);
+
+  // ================================================================ company and users
+  step(`Company "${SLUG}" and users`);
+  const sql = postgres(OWNER_URL, { max: 1, onnotice: () => {} });
+  const [exists] = await sql`select id from tenants where slug = ${SLUG}`;
+  if (exists) {
+    await sql.end();
+    throw new Error(`A company with the ID "${SLUG}" already exists. Use --slug=<another id>.`);
+  }
+  PASSWORD = crypto.randomBytes(12).toString('base64url');
+  const passwordHash = await hash(PASSWORD);
+  const tenant = crypto.randomUUID();
+  const modules = ['mod_commercial', 'mod_payroll', 'mod_crm', 'mod_finance', 'mod_estimating', 'mod_procurement', 'mod_field', 'mod_fleet', 'mod_hse', 'mod_portal', 'mod_ai'];
+  await sql.begin(async (tx) => {
+    await tx`select set_config('app.current_tenant', ${tenant}, true)`;
+    await tx`insert into tenants (id, slug, name, tier, active_modules) values (${tenant}, ${SLUG}, 'Ubuntu Thermal & Access (demo)', 'enterprise', ${modules})`;
+    for (const k of Object.keys(USERS)) {
+      await tx`insert into users (tenant_id, email, full_name, password_hash, role) values (${tenant}, ${emailOf(k)}, ${USERS[k].name}, ${passwordHash}, ${USERS[k].role})`;
+    }
+  });
+  await sql.end();
+  for (const k of Object.keys(USERS)) await login(k);
+  const me = await api('owner', 'GET', '/me');
+
+  // ================================================================ books
+  step('Chart of accounts, opening balances');
+  await api('owner', 'POST', '/finance/setup');
+  await api('owner', 'PATCH', '/finance/settings', { vatNumber: '4730261113' });
+  let accounts = await api('finance', 'GET', '/finance/accounts');
+  const acc = (code) => accounts.find((a) => a.code === code).id;
+  await api('finance', 'POST', '/finance/journals', { entryDate: day(220), description: 'Opening balances: share capital and bank', lines: [{ accountId: acc('1000'), debit: '3500000.00' }, { accountId: acc('3000'), credit: '3500000.00' }] });
+  await api('finance', 'POST', '/finance/journals', { entryDate: day(220), description: 'Opening balances: plant financed by term loan', lines: [{ accountId: acc('1500'), debit: '4200000.00' }, { accountId: acc('2500'), credit: '4200000.00' }] });
+
+  // ================================================================ clients, tenders, projects
+  step('Clients, contacts and the tender pipeline');
+  const CLIENTS = [
+    { name: 'Thaba Platinum Mining (Pty) Ltd', sector: 'mining', province: 'LP', contact: ['Lerato Molefe', 'Contracts manager'] },
+    { name: 'Vaalrand Petrochemicals Ltd', sector: 'petrochemical', province: 'GP', contact: ['Pieter Joubert', 'Maintenance planner'] },
+    { name: 'Mopane Power Generation', sector: 'power', province: 'MP', contact: ['Zanele Khoza', 'Outage manager'] },
+    { name: 'Lowveld Paper Mill', sector: 'manufacturing', province: 'MP', contact: ['Kevin Pillay', 'Engineering manager'] },
+    { name: 'Rand Metro Water Utility', sector: 'government', province: 'GP', contact: ['Sibusiso Zulu', 'Supply chain officer'] },
+  ];
+  const clients = [];
+  for (const c of CLIENTS) {
+    const a = await api('pm', 'POST', '/crm/accounts', { name: c.name, sector: c.sector, province: c.province, paymentTermsDays: 30, vatNumber: `4${between(100000000, 999999999)}` });
+    await api('pm', 'POST', `/crm/accounts/${a.id}/contacts`, { fullName: c.contact[0], jobTitle: c.contact[1], email: `${c.contact[0].toLowerCase().replace(/ /g, '.')}@client.example`, isPrimary: true });
+    clients.push(a);
+  }
+
+  /** Lines: [lineNo, description, unit, qty, clientRate, internalRate]. */
+  const WON = [
+    {
+      client: 0, ref: 'TP-2601', title: 'Concentrator plant re-insulation', form: 'NEC4_ECC', labour: '1.2', plant: '1.5',
+      lines: [
+        ['1.1', 'Strip and dispose of existing lagging', 'm2', '1200', '85.00', '80.00'],
+        ['1.2', 'Mineral wool 50 mm, supply and fix', 'm2', '1200', '620.00', '560.00'],
+        ['1.3', 'Aluminium cladding 0.8 mm', 'm2', '1200', '480.00', '450.00'],
+        ['1.4', 'Scaffolding (access)', 'sum', '1', '650000.00', '690000.00'],
+        ['1.5', 'Preliminaries and general', 'sum', '1', '380000.00', '300000.00'],
+      ],
+    },
+    {
+      client: 1, ref: 'VR-2602', title: 'Tank farm cladding replacement', form: 'GCC_2015', labour: '2.2', plant: '2.4',
+      lines: [
+        ['2.1', 'Remove damaged cladding', 'm2', '2400', '45.00', '42.00'],
+        ['2.2', 'Mineral wool 75 mm, supply and fix', 'm2', '2400', '710.00', '640.00'],
+        ['2.3', 'Cladding (subcontract)', 'm2', '2400', '400.00', '375.00'],
+        ['2.4', 'Preliminaries and general', 'sum', '1', '420000.00', '350000.00'],
+      ],
+    },
+    {
+      client: 2, ref: 'MP-2603', title: 'Unit 3 boiler lagging (outage)', form: 'FIDIC_RED', labour: '3.1', plant: '3.3',
+      lines: [
+        ['3.1', 'High-temperature blanket, supply and fix', 'm2', '900', '940.00', '870.00'],
+        ['3.2', 'Stainless steel banding and fixings', 'm', '3500', '38.00', '35.00'],
+        ['3.3', 'Plant and equipment on site', 'sum', '1', '520000.00', '480000.00'],
+        ['3.4', 'Preliminaries and general', 'sum', '1', '310000.00', '260000.00'],
+      ],
+    },
+  ];
+  const projects = [];
+  for (const w of WON) {
+    let o = await api('pm', 'POST', '/crm/opportunities', { customerId: clients[w.client].id, title: w.title, tenderRef: w.ref, source: 'client_rfq', stage: 'qualifying', estimatedValue: '1.00', cidbGradeRequired: '7CE', bbbeeLevelRequired: 2 });
+    o = await api('pm', 'POST', `/crm/opportunities/${o.id}/estimate`);
+    const est = o.estimate.id;
+    for (const [lineNo, description, unit, q, cr, ir] of w.lines) {
+      await api('pm', 'POST', `/estimates/${est}/lines`, { lineNo, description, unit, clientQty: q, clientRate: cr, internalQty: q, internalRate: ir });
+    }
+    const e = await api('pm', 'POST', `/estimates/${est}/transition`, { to: 'technical_review' });
+    await api('finance', 'POST', `/estimates/${est}/transition`, { to: 'client_approval' });
+    await api('pm', 'PATCH', `/crm/opportunities/${o.id}`, { estimatedValue: e.summary.clientTotal, closingAt: at(150, 12) });
+    await api('pm', 'POST', `/crm/opportunities/${o.id}/transition`, { to: 'submitted' });
+    const locked = await api('owner', 'POST', `/estimates/${est}/transition`, { to: 'baseline_locked', clientApprovalRef: `PO-${between(4500000, 4599999)}`, acknowledgeVariance: true, note: 'Scaffold under-recovery accepted; recovered on preliminaries' });
+    o = await api('pm', 'POST', `/crm/opportunities/${o.id}/transition`, { to: 'won' });
+    const pid = locked.projectId;
+    await api('pm', 'PATCH', `/projects/${pid}`, { status: 'active', contractForm: w.form, startDate: day(200), plannedCompletion: day(-150), retentionPct: '5.00', retentionLimitPct: '5.00' });
+    // The budget is the estimate's internal takeoff, line by line: labour, plant and
+    // materials are already priced into those lines, so costs book against them.
+    await api('pm', 'POST', `/projects/${pid}/cost-codes/from-baseline`);
+    const ctl = await api('pm', 'GET', `/projects/${pid}/controls`);
+    projects.push({ id: pid, ref: w.ref, client: clients[w.client], codes: Object.fromEntries(ctl.costCodes.map((c) => [c.code, c.id])), contract: e.summary.clientTotal, labour: w.labour, plant: w.plant });
+  }
+  console.log(`  projects: ${projects.map((p) => `${p.ref} (R${p.contract})`).join(', ')}`);
+
+  // Open and closed pipeline.
+  const open = async (stage, client, title, value, extra = {}) => {
+    let o = await api(pick(['pm', 'pm2']), 'POST', '/crm/opportunities', { customerId: clients[client].id, title, estimatedValue: value, stage: stage === 'lead' ? 'lead' : 'qualifying', ...extra });
+    const path = { tendering: ['tendering'], submitted: ['tendering', 'submitted'], lost: ['tendering', 'submitted', 'lost'], no_bid: ['no_bid'] }[stage] ?? [];
+    for (const to of path) {
+      o = await api('pm', 'POST', `/crm/opportunities/${o.id}/transition`, { to, ...(to === 'lost' ? { closeReason: 'Price 6% above the successful tenderer', competitor: 'Coastal Insulation Services' } : {}), ...(to === 'no_bid' ? { closeReason: 'CIDB 8CE required; company is graded 7CE' } : {}) });
+    }
+    return o;
+  };
+  await open('submitted', 3, 'Recovery boiler insulation repairs', '3200000.00', { tenderRef: 'LPM-T-0442', closingAt: at(12, 11) });
+  await open('tendering', 4, 'Pump station pipework lagging', '1850000.00', { tenderRef: 'RMW-2026-118', briefingOn: at(-3, 10), closingAt: at(-9, 11), cidbGradeRequired: '6CE', bbbeeLevelRequired: 1, source: 'etender_portal' });
+  await open('tendering', 0, 'Smelter off-gas duct insulation', '4600000.00', { tenderRef: 'TP-RFQ-7781', closingAt: at(-20, 12) });
+  await open('lost', 1, 'Cooling water line cladding', '980000.00');
+  await open('no_bid', 4, 'Reservoir roof refurbishment', '12500000.00');
+  await open('lead', 2, 'Unit 5 outage: insulation scope', '2700000.00', { source: 'repeat_client' });
+  await open('qualifying', 3, 'Digester insulation upgrade', '1450000.00', { source: 'referral' });
+  for (const [i, kind, n, summary, next, fu] of [
+    [3, 'meeting', 6, 'Site walk-down of the recovery boiler with the engineering manager.', 'Send clarifications on access constraints', 2],
+    [4, 'call', 4, 'Confirmed compulsory briefing attendance and CIDB requirements.', 'Register two attendees for the briefing', -2],
+    [2, 'site_visit', 15, 'Outage planning session for Unit 5.', 'Prepare budget estimate', -10],
+    [1, 'email', 30, 'Debrief received on the cooling water tender.', null, null],
+  ]) {
+    await api('pm', 'POST', '/crm/activities', { customerId: clients[i].id, kind, occurredOn: day(n), summary, nextStep: next, followUpOn: fu === null ? null : day(fu) });
+  }
+
+  // ================================================================ suppliers
+  step('Suppliers and subcontractors');
+  const SUPPLIERS = [
+    ['Thermal Supplies SA', 1, '2027-03-31', null, false],
+    ['Rand Scaffolding Services', 2, '2027-01-31', '6CE', true],
+    ['Cladmaster Contractors', 1, '2026-12-15', '7CE', true],
+    ['Highveld Plant Hire', 3, '2027-06-30', null, false],
+    ['SafeWork PPE Distributors', 2, '2027-02-28', null, false],
+    ['Steel & Fixings Wholesale', 4, '2026-10-31', null, false],
+    ['Karoo Freight', null, null, null, false],
+  ];
+  const sup = {};
+  for (const [name, level, expiry, cidb, sub] of SUPPLIERS) {
+    sup[name] = await api('pm', 'POST', '/procurement/suppliers', { name, bbbeeLevel: level, bbbeeExpiry: expiry, cidbGrading: cidb, isSubcontractor: sub, vatNumber: level ? `4${between(100000000, 999999999)}` : null, paymentTermsDays: 30 });
+  }
+  await api('owner', 'PATCH', '/procurement/settings', { pmApprovalLimit: '75000.00', priceTolerancePct: '2.00' });
+
+  // ================================================================ stores
+  step('Stock items, stores and stock orders');
+  const ITEMS = [
+    ['MW-50', 'Mineral wool slab 50 mm', 'm2', 'material', '400', '1500'],
+    ['MW-75', 'Mineral wool slab 75 mm', 'm2', 'material', '300', '1200'],
+    ['HTB-25', 'High-temperature blanket 25 mm', 'm2', 'material', '150', '600'],
+    ['CL-AL', 'Aluminium cladding sheet 0.8 mm', 'sheet', 'material', '200', '600'],
+    ['BAND-SS', 'Stainless steel banding 19 mm', 'roll', 'consumable', '40', '120'],
+    ['TEK-12', 'Self-drilling screws (box of 500)', 'box', 'consumable', '70', '80'],
+    ['PPE-GLV', 'Cut-resistant gloves', 'pair', 'ppe', '120', '300'],
+    ['PPE-HRN', 'Full-body harness with lanyard', 'each', 'ppe', '30', '30'],
+  ];
+  const items = {};
+  for (const [sku, name, unit, category, level, rq] of ITEMS) items[sku] = await api('pm', 'POST', '/inventory/items', { sku, name, unit, category, reorderLevel: level, reorderQty: rq });
+  const yard = await api('pm', 'POST', '/inventory/stores', { code: 'YARD', name: 'Central yard, Germiston', kind: 'central' });
+  const siteStores = {};
+  for (const p of projects) siteStores[p.ref] = await api('pm', 'POST', '/inventory/stores', { code: `${p.ref}-ST`, name: `${p.ref} site store`, kind: 'site', projectId: p.id });
+
+  /** Order → approve → receive → invoice → approve: one complete purchase. */
+  const purchase = async ({ supplier, lines, raisedBy = 'pm', receiveDay, storeId, receiveFraction = 1, invoiceNo, overprice = false, override }) => {
+    let po = await api(raisedBy, 'POST', '/procurement/purchase-orders', { supplierId: sup[supplier].id, orderDate: day(receiveDay + 5), requiredBy: day(receiveDay), lines });
+    await api(raisedBy, 'POST', `/procurement/purchase-orders/${po.id}/transition`, { to: 'submitted' });
+    po = await api(raisedBy === 'owner' ? 'finance' : 'owner', 'POST', `/procurement/purchase-orders/${po.id}/transition`, { to: 'approved' });
+    if (receiveFraction === 0) return { po };
+    po = await api('foreman', 'POST', `/procurement/purchase-orders/${po.id}/receive`, {
+      receivedOn: day(receiveDay), deliveryNote: `DN${between(10000, 99999)}`, storeId,
+      lines: po.lines.map((l) => ({ poLineId: l.id, quantity: String(Math.floor(Number(l.quantity) * receiveFraction)) })),
+    });
+    if (!invoiceNo) return { po };
+    const inv = await api('finance', 'POST', `/procurement/purchase-orders/${po.id}/invoice`, {
+      invoiceNo, invoiceDate: day(receiveDay - 2),
+      lines: po.lines.map((l) => ({ poLineId: l.id, quantity: overprice ? String(Number(l.received)) : String(Number(l.received)), unitPrice: overprice ? (Number(l.unitPrice) * 1.06).toFixed(2) : undefined })),
+    });
+    await api('finance', 'POST', `/finance/supplier-invoices/${inv.invoiceId}/approve`, override ? { matchOverrideReason: override } : {});
+    return { po, invoiceId: inv.invoiceId };
+  };
+  const stockLine = (sku, qty, price) => ({ description: items[sku].name, unit: items[sku].unit, quantity: qty, unitPrice: price, stockItemId: items[sku].id });
+  await purchase({ supplier: 'Thermal Supplies SA', receiveDay: 120, storeId: yard.id, invoiceNo: 'TS-24811', lines: [stockLine('MW-50', '1800', '41.50'), stockLine('MW-75', '2600', '58.00'), stockLine('HTB-25', '950', '212.00')] });
+  await purchase({ supplier: 'Thermal Supplies SA', receiveDay: 75, storeId: yard.id, invoiceNo: 'TS-25102', lines: [stockLine('MW-50', '800', '43.20'), stockLine('CL-AL', '650', '214.00')] });
+  await purchase({ supplier: 'Steel & Fixings Wholesale', receiveDay: 90, storeId: yard.id, invoiceNo: 'SF-7781', lines: [stockLine('BAND-SS', '110', '385.00'), stockLine('TEK-12', '60', '540.00')] });
+  await purchase({ supplier: 'SafeWork PPE Distributors', receiveDay: 100, storeId: yard.id, invoiceNo: 'SW-3301', lines: [stockLine('PPE-GLV', '150', '68.00'), stockLine('PPE-HRN', '24', '2450.00')] });
+  // A stock order still awaiting delivery (a commitment), and one received but not invoiced.
+  await purchase({ supplier: 'Thermal Supplies SA', receiveDay: 3, storeId: yard.id, receiveFraction: 0, lines: [stockLine('HTB-25', '400', '214.00')] });
+  await purchase({ supplier: 'SafeWork PPE Distributors', receiveDay: 8, storeId: yard.id, lines: [stockLine('PPE-GLV', '100', '69.50')] });
+
+  step('Stores: transfers, issues to projects, returns, stocktake');
+  const transfer = (to, lines, n) => api('foreman', 'POST', '/inventory/transfers', { fromStoreId: yard.id, toStoreId: to, movedOn: day(n), lines });
+  await transfer(siteStores['TP-2601'].id, [{ itemId: items['MW-50'].id, quantity: '1500' }, { itemId: items['CL-AL'].id, quantity: '400' }, { itemId: items['BAND-SS'].id, quantity: '30' }], 70);
+  await transfer(siteStores['VR-2602'].id, [{ itemId: items['MW-75'].id, quantity: '2200' }, { itemId: items['TEK-12'].id, quantity: '25' }], 110);
+  await transfer(siteStores['MP-2603'].id, [{ itemId: items['HTB-25'].id, quantity: '850' }, { itemId: items['BAND-SS'].id, quantity: '60' }], 60);
+  const issue = (ref, code, lines, n, to) => api('foreman', 'POST', '/inventory/issues', { storeId: siteStores[ref].id, projectId: projects.find((p) => p.ref === ref).id, costCodeId: projects.find((p) => p.ref === ref).codes[code], movedOn: day(n), issuedTo: to, lines });
+  for (const [n, q] of [[65, '320'], [50, '410'], [35, '380'], [20, '260']]) await issue('TP-2601', '1.2', [{ itemId: items['MW-50'].id, quantity: q }], n, 'Lagging crew A');
+  for (const [n, q] of [[45, '120'], [25, '160']]) await issue('TP-2601', '1.3', [{ itemId: items['CL-AL'].id, quantity: q }], n, 'Cladding crew');
+  for (const [n, q] of [[100, '600'], [80, '700'], [55, '540'], [30, '290']]) await issue('VR-2602', '2.2', [{ itemId: items['MW-75'].id, quantity: q }], n, 'Lagging crew B');
+  for (const [n, q] of [[55, '280'], [40, '310'], [18, '170']]) await issue('MP-2603', '3.1', [{ itemId: items['HTB-25'].id, quantity: q }], n, 'Outage crew');
+  await issue('MP-2603', '3.2', [{ itemId: items['BAND-SS'].id, quantity: '48' }], 30, 'Outage crew');
+  await api('foreman', 'POST', '/inventory/returns', { storeId: siteStores['VR-2602'].id, projectId: projects[1].id, costCodeId: projects[1].codes['2.2'], movedOn: day(12), note: 'Surplus after phase 1', lines: [{ itemId: items['MW-75'].id, quantity: '40' }] });
+  await api('pm', 'POST', '/inventory/counts', { storeId: yard.id, countedOn: day(5), reason: 'Month-end stocktake', lines: [{ itemId: items['PPE-GLV'].id, countedQuantity: '231' }, { itemId: items['TEK-12'].id, countedQuantity: '35' }] });
+
+  // ================================================================ project purchasing, RFQ, subcontract
+  step('Project purchasing, quotes and a subcontract');
+  const projLine = (p, code, description, unit, qty, price, category = 'material') => ({ description, unit, quantity: qty, unitPrice: price, projectId: p.id, costCodeId: p.codes[code], category });
+  const [tp, vr, mp] = projects;
+  await purchase({ supplier: 'Rand Scaffolding Services', receiveDay: 140, invoiceNo: 'RS-1180', lines: [projLine(tp, '1.4', 'Scaffold erection, concentrator', 'sum', '1', '245000.00', 'subcontract')] });
+  await purchase({ supplier: 'Rand Scaffolding Services', receiveDay: 60, invoiceNo: 'RS-1244', lines: [projLine(tp, '1.4', 'Scaffold hire, months 3-4', 'month', '2', '68000.00', 'subcontract')] });
+  await purchase({ supplier: 'Highveld Plant Hire', receiveDay: 45, invoiceNo: 'HPH-9902', lines: [projLine(mp, '3.3', '50 t crane hire', 'day', '6', '18500.00', 'plant')] });
+  // Price increase on delivery, approved with a recorded reason (three-way match override).
+  await purchase({ supplier: 'Steel & Fixings Wholesale', receiveDay: 40, invoiceNo: 'SF-7912', overprice: true, override: 'Steel price increase of 6% agreed by phone with the PM on delivery', lines: [projLine(vr, '2.3', 'Galvanised support brackets', 'each', '400', '62.00')] });
+  // Received, awaiting the supplier's invoice.
+  await purchase({ supplier: 'Karoo Freight', receiveDay: 10, lines: [projLine(mp, '3.4', 'Transport of materials to site', 'trip', '4', '8500.00', 'other')] });
+  // Over the PM's approval limit: waiting for finance.
+  let big = await api('pm2', 'POST', '/procurement/purchase-orders', { supplierId: sup['Highveld Plant Hire'].id, orderDate: day(1), lines: [projLine(tp, '1.5', 'Telehandler hire, 3 months', 'month', '3', '42000.00', 'plant')] });
+  await api('pm2', 'POST', `/procurement/purchase-orders/${big.id}/transition`, { to: 'submitted' });
+
+  let rfq = await api('pm', 'POST', '/procurement/rfqs', { title: 'Boiler outage: high-temperature blanket top-up', projectId: mp.id, closingDate: day(-4), items: [{ description: 'HT blanket 25 mm', unit: 'm2', quantity: '300' }, { description: 'Ceramic fibre rope 12 mm', unit: 'm', quantity: '500' }] });
+  for (const [name, a, b, lead] of [['Thermal Supplies SA', '218.00', '24.00', 5], ['Steel & Fixings Wholesale', '205.00', '27.50', 14], ['SafeWork PPE Distributors', '230.00', '22.00', 7]]) {
+    rfq = await api('pm', 'POST', `/procurement/rfqs/${rfq.id}/quotes`, { supplierId: sup[name].id, leadTimeDays: lead, quoteRef: `Q-${between(100, 999)}`, prices: { [rfq.items[0].id]: a, [rfq.items[1].id]: b } });
+  }
+  const pricier = rfq.quotes.find((q) => q.rank === 2);
+  await api('pm', 'POST', `/procurement/rfqs/${rfq.id}/award`, { quoteId: pricier.id, costCodeId: mp.codes['3.1'], category: 'material', note: 'Five-day lead time needed for the outage window; cheapest quote is 14 days.' });
+
+  let sc = await api('pm', 'POST', '/procurement/subcontracts', { projectId: vr.id, supplierId: sup['Cladmaster Contractors'].id, ref: 'SC-01', scope: 'Supply and fix aluminium cladding to tanks T1–T6, including flashings.', costCodeId: vr.codes['2.3'], contractValue: '880000.00', retentionPct: '10.00', retentionLimitPct: '5.00', startDate: day(130) });
+  sc = await api('pm', 'POST', `/procurement/subcontracts/${sc.id}/transition`, { to: 'active' });
+  const ends = monthEnds(3);
+  sc = await api('pm', 'POST', `/procurement/subcontracts/${sc.id}/certificates`, { periodEnd: ends[1], workDoneToDate: '310000.00' });
+  const c1 = await api('finance', 'POST', `/procurement/subcontracts/${sc.id}/certificates/${sc.certificates[0].id}/certify`, { invoiceNo: 'CM-0091', invoiceDate: ends[1] });
+  await api('finance', 'POST', `/finance/supplier-invoices/${c1.supplierInvoiceId}/approve`, {});
+  sc = await api('pm', 'POST', `/procurement/subcontracts/${sc.id}/certificates`, { periodEnd: ends[2], workDoneToDate: '540000.00' });
+
+  // ================================================================ project controls
+  step('Variations and valuations');
+  const variation = async (p, ref, title, notifiedDaysAgo, claimed, costEst, code, toStage, approved) => {
+    const c = await api('pm', 'POST', `/projects/${p.id}/variations`, { ref, title, notifiedOn: day(notifiedDaysAgo), timeBarDays: 56, valueClaimed: claimed, costEstimate: costEst, costCodeId: p.codes[code], instructionRef: `SI-${between(10, 99)}` });
+    const v = c.variations.find((x) => x.ref === ref);
+    if (toStage === 'draft') return;
+    await api('pm', 'POST', `/projects/${p.id}/variations/${v.id}/transition`, { to: 'submitted' });
+    if (toStage === 'approved') await api('finance', 'POST', `/projects/${p.id}/variations/${v.id}/transition`, { to: 'approved', valueApproved: approved, note: 'Agreed at the monthly commercial meeting' });
+  };
+  await variation(tp, 'VO-01', 'Additional pipe rack on level 3', 95, '185000.00', '140000.00', '1.2', 'approved', '172000.00');
+  await variation(tp, 'VO-02', 'Re-work of damaged cladding after storm', 30, '96000.00', '71000.00', '1.3', 'submitted');
+  await variation(tp, 'VO-03', 'Access delays: client permit system', 40, '64000.00', '0.00', '1.5', 'draft');
+  await variation(vr, 'VO-01', 'Extra tank T7 added to scope', 70, '410000.00', '330000.00', '2.2', 'approved', '395000.00');
+  await variation(mp, 'VO-01', 'Outage extended by four days', 60, '220000.00', '150000.00', '3.4', 'draft');
+
+  const valuationsFor = async (p, works, certifyCount, payCount) => {
+    const invoices = [];
+    for (let i = 0; i < works.length; i++) {
+      let c = await api('pm', 'POST', `/projects/${p.id}/valuations`, { periodEnd: ends[i + (3 - works.length)], workDoneToDate: works[i], notes: 'Measured with the client QS' });
+      const v = c.valuations[0];
+      await api('pm', 'POST', `/projects/${p.id}/valuations/${v.id}/transition`, { to: 'submitted' });
+      if (i >= certifyCount) continue;
+      const certified = i === 1 ? (Number(works[i]) - 35000).toFixed(2) : works[i]; // the certifier knocks one back
+      await api('finance', 'POST', `/projects/${p.id}/valuations/${v.id}/transition`, { to: 'certified', certificateRef: `IPC-${String(i + 1).padStart(2, '0')}`, certifiedWorkDone: certified });
+      let inv = await api('finance', 'POST', '/finance/customer-invoices/from-valuation', { valuationId: v.id, customerId: p.client.id, invoiceDate: ends[i + (3 - works.length)] });
+      inv = await api('finance', 'POST', `/finance/customer-invoices/${inv.id}/issue`);
+      invoices.push({ inv, pay: i < payCount });
+    }
+    return invoices;
+  };
+  const issued = [
+    ...(await valuationsFor(tp, ['520000.00', '1080000.00', '1520000.00'], 3, 2)),
+    ...(await valuationsFor(vr, ['760000.00', '1340000.00'], 2, 1)),
+    ...(await valuationsFor(mp, ['640000.00'], 1, 0)),
+  ];
+
+  step('Receipts, supplier payments and the bank statement');
+  accounts = await api('finance', 'GET', '/finance/accounts');
+  const bank = acc('1000');
+  const statement = [];
+  for (const { inv, pay } of issued.filter((x) => x.pay)) {
+    const payDate = new Date(Date.parse(`${inv.invoiceDate}T00:00:00Z`) + 28 * 86_400_000).toISOString().slice(0, 10);
+    if (payDate > day(0)) continue;
+    await api('finance', 'POST', '/finance/payments', { direction: 'in', partyId: inv.customerId, bankAccountId: bank, paymentDate: payDate, reference: inv.number, allocations: [{ invoiceId: inv.id, amount: inv.total }] });
+    statement.push({ txnDate: payDate, description: `${inv.customerName.toUpperCase().slice(0, 30)} ${inv.number}`, amount: inv.total });
+  }
+  const supplierInvoices = await api('finance', 'GET', '/finance/supplier-invoices?status=approved');
+  for (const si of supplierInvoices.slice(0, Math.max(1, supplierInvoices.length - 3))) {
+    const payDate = new Date(Math.min(Date.parse(`${si.dueDate}T00:00:00Z`), TODAY.getTime() - 86_400_000)).toISOString().slice(0, 10);
+    await api('finance', 'POST', '/finance/payments', { direction: 'out', partyId: si.supplierId, bankAccountId: bank, paymentDate: payDate, reference: `EFT ${si.invoiceNo}`, allocations: [{ invoiceId: si.id, amount: si.total }] });
+    statement.push({ txnDate: payDate, description: `EFT ${si.supplierName.toUpperCase().slice(0, 24)}`, amount: `-${si.total}` });
+  }
+  statement.push({ txnDate: day(220), description: 'CAPITAL INTRODUCED', amount: '3500000.00' });
+  for (let m = 1; m <= 6; m++) statement.push({ txnDate: day(m * 30 - 2), description: 'MONTHLY SERVICE FEE', amount: `-${(380 + m * 7).toFixed(2)}` });
+  await api('finance', 'POST', `/finance/bank/${bank}/import`, { lines: statement });
+  const ws = await api('finance', 'POST', `/finance/bank/${bank}/auto-match`);
+  for (const line of ws.unmatchedStatement.filter((l) => l.description === 'MONTHLY SERVICE FEE').slice(0, 4)) {
+    await api('finance', 'POST', `/finance/bank/lines/${line.id}/post`, { accountId: acc('6800') });
+  }
+  await api('finance', 'POST', '/finance/journals', { entryDate: day(15), description: 'Office rent', lines: [{ accountId: acc('6100'), debit: '48500.00' }, { accountId: bank, credit: '48500.00' }] });
+
+  // ================================================================ plant
+  step('Plant register, site allocation, usage and maintenance');
+  const ASSETS = [
+    ['EX-01', '20 t excavator', 'earthmoving', 'hours', 'day', '4500.00', { roadworthyExpiry: day(-200) }],
+    ['CR-01', '25 t mobile crane', 'lifting', 'hours', 'day', '9800.00', { loadTestExpiry: day(-21), licenceExpiry: day(-150) }],
+    ['LDV-01', '1-ton crew LDV', 'vehicle', 'km', 'day', '850.00', { licenceExpiry: day(9), roadworthyExpiry: day(-90) }],
+    ['LDV-02', '1-ton crew LDV', 'vehicle', 'km', 'day', '850.00', { licenceExpiry: day(-170) }],
+    ['GEN-01', '100 kVA generator', 'generator', 'hours', 'hour', '185.00', {}],
+    ['CMP-01', 'Diesel air compressor', 'compressor', 'hours', 'day', '1200.00', { calibrationExpiry: day(-60) }],
+  ];
+  const assets = {};
+  for (const [assetNo, name, category, meterUnit, rateUnit, chargeRate, docs] of ASSETS) {
+    assets[assetNo] = await api('pm', 'POST', '/plant/assets', { assetNo, name, category, meterUnit, rateUnit, chargeRate, year: between(2016, 2023), make: pick(['Volvo', 'Komatsu', 'Toyota', 'Atlas Copco', 'Tadano', 'Isuzu']), ...docs });
+  }
+  const placement = { 'EX-01': tp, 'CR-01': mp, 'LDV-01': tp, 'LDV-02': vr, 'GEN-01': mp, 'CMP-01': vr };
+  for (const [no, p] of Object.entries(placement)) await api('foreman', 'POST', `/plant/assets/${assets[no].id}/move`, { projectId: p.id, movedOn: day(45), note: 'Lowbed delivery' });
+  let meter = { 'EX-01': 6820, 'CR-01': 11240, 'LDV-01': 84100, 'LDV-02': 121900, 'GEN-01': 3310, 'CMP-01': 2140 };
+  for (const [no, p] of Object.entries(placement)) {
+    for (const d of weekdaysBetween(day(40), day(1))) {
+      if (no === 'GEN-01') {
+        await api('foreman', 'POST', `/plant/assets/${assets[no].id}/usage`, { projectId: p.id, costCodeId: p.codes[p.plant], usedOn: d, quantity: String(between(6, 10)), operatorName: 'Night shift' });
+      } else if (rand() < 0.85) {
+        await api('foreman', 'POST', `/plant/assets/${assets[no].id}/usage`, { projectId: p.id, costCodeId: p.codes[p.plant], usedOn: d, quantity: rand() < 0.15 ? '0.5' : '1', operatorName: pick(['S. Ndlovu', 'J. Mokoena', 'P. Baloyi', 'K. Sithole']) });
+      }
+    }
+    meter[no] += no.startsWith('LDV') ? between(2600, 4100) : between(180, 260);
+    await api('foreman', 'POST', `/plant/assets/${assets[no].id}/meter`, { readOn: day(1), reading: `${meter[no]}.0` });
+  }
+  await api('pm', 'POST', `/plant/assets/${assets['EX-01'].id}/plans`, { description: '250-hour service', intervalMeter: '250.0', lastDoneMeter: '6800.0' });
+  await api('pm', 'POST', `/plant/assets/${assets['CR-01'].id}/plans`, { description: '500-hour service', intervalMeter: '500.0', lastDoneMeter: '10760.0' });
+  await api('pm', 'POST', `/plant/assets/${assets['GEN-01'].id}/plans`, { description: 'Quarterly service', intervalDays: 90, lastDoneOn: day(85) });
+  await api('pm', 'POST', `/plant/assets/${assets['LDV-01'].id}/plans`, { description: '15 000 km service', intervalMeter: '15000.0', lastDoneMeter: '75000.0' });
+  let ex = await api('foreman', 'POST', `/plant/assets/${assets['EX-01'].id}/work-orders`, { kind: 'breakdown', description: 'Hydraulic hose burst on the boom cylinder', reportedOn: day(20) });
+  await api('foreman', 'POST', `/plant/work-orders/${ex.workOrders[0].id}/start`);
+  await api('foreman', 'POST', `/plant/work-orders/${ex.workOrders[0].id}/complete`, { completedOn: day(19), workDone: 'Replaced hose and two fittings; topped up hydraulic oil', labourCost: '2400.00', partsCost: '3860.00', downtimeHours: '14' });
+  await api('foreman', 'POST', `/plant/assets/${assets['EX-01'].id}/move`, { projectId: tp.id, movedOn: day(19) });
+  await api('foreman', 'POST', `/plant/assets/${assets['CMP-01'].id}/work-orders`, { kind: 'repair', description: 'Air leak at the receiver drain valve', reportedOn: day(2) });
+
+  // ================================================================ site diaries and HSE
+  step('Site diaries, toolbox talks, incidents, inspections and NCRs');
+  const WEATHER = ['clear', 'clear', 'clear', 'cloudy', 'cloudy', 'rain', 'wind', 'extreme_heat'];
+  for (const p of projects) {
+    for (const d of weekdaysBetween(day(95), day(1))) {
+      const weather = pick(WEATHER);
+      await api('foreman', 'POST', `/projects/${p.id}/diary`, {
+        id: crypto.randomUUID(),
+        entryDate: d,
+        weather,
+        workforceCount: between(28, 56),
+        workCompleted: pick(['Lagging installed on line sections as planned.', 'Cladding fixed and banded; flashings at supports.', 'Stripped existing lagging; waste removed to skip.', 'Scaffold modified for access to elevation +18 m.', 'Inspection hold point signed off by the client QC.']),
+        delays: weather === 'rain' ? 'Rain: 3 h lost on exposed areas.' : rand() < 0.1 ? 'Permit to work issued late: 1.5 h lost.' : '',
+        safetyNotes: rand() < 0.12 ? pick(['Barricading at hot work area repaired.', 'Toolbox talk on manual handling.', 'Near miss reported: dropped tool from scaffold.']) : '',
+      });
+    }
+  }
+  for (const p of projects) {
+    for (let w = 0; w < 12; w++) {
+      await api('foreman', 'POST', '/hse/toolbox-talks', { projectId: p.id, heldOn: weekdaysBetween(day(w * 7 + 6), day(w * 7))[0] ?? day(w * 7 + 1), topic: pick(['Working at height: scaffold tags', 'Hot surfaces and burns', 'Manual handling of cladding sheets', 'Heat stress and hydration', 'Housekeeping and dropped objects', 'Permit to work']), presenter: 'Thabo Mahlangu', attendees: between(22, 48) });
+    }
+  }
+  const report = (by, p, daysAgo, type, severity, title, description, extra = {}) => api(by, 'POST', '/hse/incidents', { projectId: p.id, occurredAt: at(daysAgo, 10), type, severity, title, description, location: pick(['Level 3 pipe rack', 'Tank T4 roof', 'Boiler front', 'Laydown area']), ...extra });
+  for (const [n, title] of [[80, 'Spanner dropped from scaffold, area barricaded'], [52, 'Unsecured cladding sheet lifted by wind'], [33, 'LDV reversed without a banksman'], [9, 'Grating clip missing at walkway']]) await report('foreman', pick(projects), n, 'near_miss', 'none', title, `${title}. No one was hurt.`);
+  await report('foreman', tp, 61, 'injury', 'first_aid', 'Laceration to hand from cladding edge', 'Worker cut left hand on a sheet edge; first aid on site.', { injuredPerson: 'M. Shabalala' });
+  const lti = await report('foreman', vr, 47, 'injury', 'lost_time', 'Ankle sprain stepping off scaffold ladder', 'Worker missed the last rung and sprained an ankle. Booked off for six days.', { injuredPerson: 'L. Masilela', daysLost: 6 });
+  await api('foreman', 'POST', `/hse/incidents/${lti.id}/transition`, { to: 'investigating' });
+  await api('pm2', 'PATCH', `/hse/incidents/${lti.id}`, { immediateCause: 'Bottom rung 600 mm above ground level', rootCause: 'Scaffold handed over without a final inspection of the access ladder' });
+  const lta = await api('pm2', 'POST', '/hse/actions', { sourceType: 'incident', sourceId: lti.id, action: 'Inspect all scaffold access ladders; add a step to the scaff-tag checklist', ownerName: 'Scaffold supervisor', dueOn: day(40) });
+  await api('foreman', 'POST', `/hse/actions/${lta.id}/complete`, { completedOn: day(41), note: 'Checklist revised; 14 ladders re-inspected' });
+  await api('pm2', 'POST', `/hse/incidents/${lti.id}/reported`, { authority: 'coida', reportedOn: day(44) });
+  await api('pm2', 'POST', `/hse/incidents/${lti.id}/transition`, { to: 'closed' });
+  const mti = await report('foreman', mp, 6, 'injury', 'medical_treatment', 'Burn to forearm from uninsulated steam line', 'Worker brushed against a live steam line; treated at the clinic and returned to work.', { injuredPerson: 'S. Khumalo' });
+  await api('foreman', 'POST', `/hse/incidents/${mti.id}/transition`, { to: 'investigating' });
+  await api('pm', 'POST', '/hse/actions', { sourceType: 'incident', sourceId: mti.id, action: 'Temporary lagging and signage on all live lines in the work area', ownerName: 'Site supervisor', dueOn: day(1) });
+  await report('foreman', vr, 3, 'property_damage', 'none', 'Forklift damaged tank ladder cage', 'Forklift mast struck the ladder cage on T2. Cage deformed.');
+
+  const inspect = (by, p, n, kind, title, results) => api(by, 'POST', '/hse/inspections', { projectId: p.id, kind, title, inspectedOn: day(n), items: results.map(([item, result, note]) => ({ item, result, note })) });
+  for (const p of projects) {
+    for (let w = 1; w <= 8; w++) {
+      const fail = rand() < 0.2;
+      await inspect('foreman', p, w * 7, 'safety', 'Weekly scaffold inspection', [['Scaff-tags current', fail ? 'fail' : 'pass', fail ? 'Two bays without tags' : undefined], ['Toe boards and guardrails', 'pass'], ['Access ladders secured', 'pass'], ['Base plates and sole boards', 'pass']]);
+    }
+  }
+  const qc = await inspect('foreman', vr, 14, 'quality', 'Cladding QC: tanks T3–T4', [['Overlap minimum 50 mm', 'pass'], ['Joints sealed at bends', 'fail', 'Unsealed joints at four nozzles'], ['Banding spacing 300 mm', 'pass'], ['Drainage holes at low points', 'na']]);
+  let ncr = await api('foreman', 'POST', '/hse/ncrs', { projectId: vr.id, inspectionId: qc.id, title: 'Unsealed cladding joints at tank nozzles', description: 'Four nozzle penetrations on T3 and T4 not sealed; water ingress risk.', category: 'workmanship', severity: 'major', responsibleParty: 'Cladmaster Contractors', raisedOn: day(14), dueOn: day(4) });
+  ncr = await api('foreman', 'PATCH', `/hse/ncrs/${ncr.id}`, { correctiveAction: 'Seal all penetrations; add a hold point before banding', reworkCost: '6800.00' });
+  await api('foreman', 'POST', `/hse/ncrs/${ncr.id}/transition`, { to: 'action_proposed' });
+  await api('pm2', 'PATCH', `/hse/ncrs/${ncr.id}`, { rootCause: 'No QC hold point between cladding and banding' });
+  await api('pm2', 'POST', `/hse/ncrs/${ncr.id}/transition`, { to: 'closed' });
+  await api('foreman', 'POST', '/hse/ncrs', { projectId: tp.id, title: 'Insulation thickness below specification', description: 'Sample cut-outs on line 12 show 40 mm instead of 50 mm.', category: 'material', severity: 'major', raisedOn: day(4), dueOn: day(-5) });
+
+  // ================================================================ people and payroll
+  step('Employees, tickets, leave, timesheets and payroll (Jan–Feb 2026)');
+  await api('owner', 'PATCH', '/payroll/settings', { payeReference: '7261113001', uifReference: 'U261113001', sdlLiable: true });
+  const PEOPLE = [
+    ['E1001', 'Sipho', 'Ndlovu', 'Insulator', 'hourly', '68.00', '1991-03-14', 0],
+    ['E1002', 'Lindiwe', 'Masilela', 'Insulator', 'hourly', '68.00', '1996-07-02', 0],
+    ['E1003', 'Bongani', 'Shabalala', 'Cladder', 'hourly', '74.00', '1988-11-23', 2],
+    ['E1004', 'Kagiso', 'Baloyi', 'Cladder', 'hourly', '74.00', '1999-01-30', 0],
+    ['E1005', 'Mpho', 'Sithole', 'Scaffolder', 'hourly', '82.00', '1985-05-09', 3],
+    ['E1006', 'Jabulani', 'Mokoena', 'Plant operator', 'hourly', '95.00', '1979-09-17', 2],
+    ['E1007', 'Refilwe', 'Khumalo', 'General worker', 'hourly', '42.00', '2001-12-05', 0],
+    ['E1008', 'Andile', 'Zwane', 'General worker', 'hourly', '42.00', '2002-04-21', 0],
+    ['E1009', 'Thabo', 'Mahlangu', 'Site foreman', 'monthly', '38500.00', '1982-08-11', 3],
+    ['E1010', 'Naledi', 'Mthembu', 'Safety officer', 'monthly', '32000.00', '1990-02-27', 1],
+    ['E1011', 'Ruan', 'Botha', 'Quantity surveyor', 'monthly', '52000.00', '1987-10-03', 2],
+    ['E1012', 'Ayesha', 'Patel', 'Payroll administrator', 'monthly', '28000.00', '1993-06-19', 1],
+  ];
+  const staff = [];
+  for (const [no, first, last, occupation, basis, rate, dob, med] of PEOPLE) {
+    const idNumber = `${dob.slice(2, 4)}${dob.slice(5, 7)}${dob.slice(8, 10)}${between(1000000, 9999999)}`;
+    const e = await api('finance', 'POST', '/payroll/employees', { employeeNo: no, firstName: first, lastName: last, occupation, employmentType: basis === 'hourly' ? 'fixed_term' : 'permanent', payBasis: basis, rate, medicalAidMembers: med, startDate: `202${between(3, 5)}-0${between(1, 9)}-01`, private: { idNumber, dateOfBirth: dob, taxNumber: `0${between(100000000, 999999999)}` } });
+    staff.push(e);
+    await api('pm', 'POST', `/payroll/employees/${e.id}/certifications`, { kind: 'Medical fitness', issuedOn: '2025-06-01', expiresOn: no === 'E1007' ? day(30) : day(-200) });
+    if (['Insulator', 'Cladder', 'Scaffolder'].includes(occupation)) {
+      await api('pm', 'POST', `/payroll/employees/${e.id}/certifications`, { kind: 'Working at heights', certificateNo: `WAH-${between(10000, 99999)}`, issuedOn: '2024-09-01', expiresOn: no === 'E1004' ? day(12) : no === 'E1002' ? day(-20) : day(-300) });
+    }
+  }
+  const crewOf = (e) => (['E1001', 'E1002', 'E1003', 'E1004'].includes(e.employeeNo) ? tp : ['E1005', 'E1007', 'E1008'].includes(e.employeeNo) ? vr : mp);
+  for (const month of ['2026-01', '2026-02']) {
+    const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+    for (const d of weekdaysBetween(`${month}-01`, `${month}-${last}`)) {
+      const entries = staff
+        .filter((e) => e.payBasis === 'hourly' || ['E1009', 'E1010'].includes(e.employeeNo))
+        .filter(() => rand() > 0.04)
+        // The foreman is on annual leave 5–9 January.
+        .filter((e) => !(e.employeeNo === 'E1009' && d >= '2026-01-05' && d <= '2026-01-09'))
+        .map((e) => ({ employeeId: e.id, projectId: crewOf(e).id, costCodeId: crewOf(e).codes[crewOf(e).labour], workDate: d, normalHours: '9', overtimeHours: rand() < 0.2 ? String(between(1, 3)) : undefined }));
+      await api('foreman', 'POST', '/payroll/timesheets', { entries });
+    }
+    // One Sunday shift for the outage crew.
+    const sunday = `${month}-${month === '2026-01' ? '18' : '15'}`;
+    await api('foreman', 'POST', '/payroll/timesheets', { entries: staff.filter((e) => crewOf(e) === mp && e.payBasis === 'hourly').map((e) => ({ employeeId: e.id, projectId: mp.id, costCodeId: mp.codes[mp.labour], workDate: sunday, sundayHours: '8' })) });
+    const pending = await api('pm', 'GET', `/payroll/timesheets?from=${month}-01&to=${month}-${last}&status=submitted`);
+    for (let i = 0; i < pending.length; i += 900) await api('pm', 'POST', '/payroll/timesheets/approve', { ids: pending.slice(i, i + 900).map((t) => t.id) });
+  }
+  const leave = async (no, kind, from, to) => {
+    const l = await api('foreman', 'POST', '/payroll/leave', { employeeId: staff.find((e) => e.employeeNo === no).id, kind, startsOn: from, endsOn: to });
+    await api('pm', 'POST', `/payroll/leave/${l.id}/decide`, { decision: 'approved' });
+  };
+  await leave('E1009', 'annual', '2026-01-05', '2026-01-09');
+  await leave('E1011', 'unpaid', '2026-02-12', '2026-02-13');
+  await leave('E1010', 'sick', '2026-02-03', '2026-02-04');
+  // Annual leave requested for later this month, waiting for approval.
+  await api('foreman', 'POST', '/payroll/leave', { employeeId: staff[2].id, kind: 'annual', startsOn: day(-14), endsOn: day(-18) });
+  for (const [period, pay] of [['2026-01', '2026-01-25'], ['2026-02', '2026-02-25']]) {
+    const run = await api('finance', 'POST', '/payroll/pay-runs', { period, payDate: pay });
+    await api('finance', 'POST', `/payroll/pay-runs/${run.id}/finalise`);
+  }
+
+  // ================================================================ a few manual project costs
+  step('Site establishment costs and a project-level manual cost');
+  await api('pm', 'POST', `/projects/${tp.id}/costs`, { costCodeId: tp.codes['1.5'], entryDate: day(190), category: 'overhead', description: 'Site office and ablution hire (6 months)', amount: '96000.00', reference: 'Contract SO-11' });
+  await api('pm', 'POST', `/projects/${vr.id}/costs`, { costCodeId: vr.codes['2.4'], entryDate: day(125), category: 'overhead', description: 'Site induction and medicals', amount: '38500.00' });
+
+  // ================================================================ done
+  const portfolio = await api('finance', 'GET', '/controls/portfolio');
+  const tb = await api('finance', 'GET', '/finance/reports/trial-balance');
+  console.log(`\n✔ Demo company ready (${calls} API calls).`);
+  console.log(`  Revised contract value R${portfolio.totals.revisedContractValue}, cost to date R${portfolio.totals.costToDate}, trial balance ${tb.balanced ? 'balances' : 'DOES NOT BALANCE'}.`);
+  console.log('\n  Sign in at the web app with:');
+  console.log(`    Organisation ID: ${SLUG}`);
+  for (const k of Object.keys(USERS)) console.log(`    ${USERS[k].role.padEnd(16)} ${emailOf(k)}`);
+  console.log(`    Password (all users): ${PASSWORD}`);
+  console.log('\n  This password is shown only now. Reset it later under Users & access.');
+  void me;
+})().catch((e) => {
+  console.error(`\n✖ ${e.message}`);
+  process.exit(1);
+});

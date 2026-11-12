@@ -491,7 +491,65 @@ export interface OrderLineInput {
   costCodeId: string | null;
   category: CostCategory | null;
   accountId: string | null;
+  /** Set for stock bought into stores: no project, booked to inventory. */
+  stockItemId?: string | null;
 }
+
+export type StockCategory = 'material' | 'consumable' | 'ppe' | 'spares' | 'tools';
+export interface StockItem {
+  id: string;
+  sku: string;
+  name: string;
+  unit: string;
+  category: StockCategory;
+  reorderLevel: string;
+  reorderQty: string;
+  isActive: boolean;
+  onHand: string;
+  value: string;
+}
+export interface StoreRecord {
+  id: string;
+  code: string;
+  name: string;
+  kind: 'central' | 'site';
+  projectId: string | null;
+  projectCode: string | null;
+  isActive: boolean;
+  value: string;
+  itemsInStock: number;
+}
+export interface StockBalance {
+  itemId: string;
+  storeId: string;
+  quantity: string;
+  value: string;
+  avgCost: string;
+  sku: string;
+  name: string;
+  unit: string;
+  category: StockCategory;
+  reorderLevel: string;
+  storeCode: string;
+}
+export interface StockMovement {
+  id: string;
+  document: string;
+  kind: 'receipt' | 'issue' | 'return' | 'transfer_out' | 'transfer_in' | 'adjustment';
+  quantity: string;
+  unitCost: string | null;
+  value: string | null;
+  movedOn: string;
+  sku: string;
+  name: string;
+  unit: string;
+  storeCode: string;
+  projectCode: string | null;
+  reference: string | null;
+  note: string | null;
+}
+export interface ReorderRow { itemId: string; sku: string; name: string; unit: string; onHand: string; reorderLevel: string; suggestedOrder: string }
+export type StockLines = { itemId: string; quantity: string }[];
 
 export interface OrderLine extends OrderLineInput {
   id: string;
@@ -1269,7 +1327,7 @@ export const api = {
       patch<PurchaseOrder>(`/api/v1/procurement/purchase-orders/${id}`, body),
     deleteOrder: (id: string) => request<{ deleted: true }>(`/api/v1/procurement/purchase-orders/${id}`, { method: 'DELETE' }),
     transitionOrder: (id: string, to: PoStatus, reason?: string) => post<PurchaseOrder>(`/api/v1/procurement/purchase-orders/${id}/transition`, { to, reason }),
-    receive: (id: string, body: { receivedOn: string; deliveryNote?: string; notes?: string; lines: { poLineId: string; quantity: string }[] }) =>
+    receive: (id: string, body: { receivedOn: string; deliveryNote?: string; notes?: string; storeId?: string; lines: { poLineId: string; quantity: string }[] }) =>
       post<PurchaseOrder>(`/api/v1/procurement/purchase-orders/${id}/receive`, body),
     invoiceOrder: (id: string, body: { invoiceNo: string; invoiceDate: string; lines: { poLineId: string; quantity: string; unitPrice?: string }[] }) =>
       post<PurchaseOrder & { invoiceId: string }>(`/api/v1/procurement/purchase-orders/${id}/invoice`, body),
@@ -1297,6 +1355,27 @@ export const api = {
     certify: (id: string, certId: string, body: { invoiceNo?: string; invoiceDate?: string }) => post<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}/certify`, body),
 
     bbbee: (from?: string, to?: string) => request<BbbeeReport>(`/api/v1/procurement/reports/bbbee${qs({ from, to })}`),
+  },
+
+  inventory: {
+    items: () => request<StockItem[]>('/api/v1/inventory/items'),
+    addItem: (body: { sku: string; name: string; unit: string; category: StockCategory; reorderLevel?: string; reorderQty?: string }) => post<StockItem>('/api/v1/inventory/items', body),
+    updateItem: (id: string, body: Partial<{ name: string; unit: string; category: StockCategory; reorderLevel: string; reorderQty: string; isActive: boolean }>) =>
+      patch<StockItem>(`/api/v1/inventory/items/${id}`, body),
+    stores: () => request<StoreRecord[]>('/api/v1/inventory/stores'),
+    addStore: (body: { code: string; name: string; kind: 'central' | 'site'; projectId?: string | null }) => post<StoreRecord>('/api/v1/inventory/stores', body),
+    closeStore: (id: string) => post<StoreRecord>(`/api/v1/inventory/stores/${id}/close`, {}),
+    balances: (storeId?: string) => request<StockBalance[]>(`/api/v1/inventory/balances${qs({ storeId })}`),
+    movements: (q: { itemId?: string; storeId?: string } = {}) => request<StockMovement[]>(`/api/v1/inventory/movements${qs(q)}`),
+    issue: (body: { storeId: string; projectId: string; costCodeId: string; movedOn: string; issuedTo?: string; note?: string; lines: StockLines }) =>
+      post<{ document: string; total: string }>('/api/v1/inventory/issues', body),
+    returnStock: (body: { storeId: string; projectId: string; costCodeId: string; movedOn: string; note?: string; lines: StockLines }) =>
+      post<{ document: string; total: string }>('/api/v1/inventory/returns', body),
+    transfer: (body: { fromStoreId: string; toStoreId: string; movedOn: string; note?: string; lines: StockLines }) => post<{ document: string }>('/api/v1/inventory/transfers', body),
+    count: (body: { storeId: string; countedOn: string; reason: string; lines: { itemId: string; countedQuantity: string }[] }) =>
+      post<{ document: string | null; adjustments: number; value: string }>('/api/v1/inventory/counts', body),
+    reorder: () => request<ReorderRow[]>('/api/v1/inventory/reports/reorder'),
+    valuation: () => request<{ rows: { storeId: string; code: string; name: string; category: StockCategory; value: string }[]; total: string }>('/api/v1/inventory/reports/valuation'),
   },
 
   plant: {

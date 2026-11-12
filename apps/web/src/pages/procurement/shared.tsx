@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { api, type CostCategory, type OrderLineInput, type Project } from '../../api';
+import { api, type CostCategory, type OrderLineInput, type Project, type StockItem } from '../../api';
 import { sentence, zar } from '../../lib/format';
 import { AmountInput } from '../../components/forms';
 import { Badge, Button, Input, Select } from '../../components/ui';
@@ -46,6 +46,8 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
   );
 }
 
+const STOCK = '__stock';
+
 export const blankOrderLine = (projectId: string | null = null): OrderLineInput => ({
   description: '',
   unit: 'ea',
@@ -64,11 +66,14 @@ export function OrderLinesEditor({
   onChange,
   projects,
   accounts,
+  stockItems = [],
 }: {
   lines: OrderLineInput[];
   onChange: (lines: OrderLineInput[]) => void;
   projects: Project[];
   accounts: { id: string; code: string; name: string }[];
+  /** When given, a line can buy stock into stores instead of charging a project. */
+  stockItems?: StockItem[];
 }) {
   const { codes, ensure } = useCostCodes();
   useEffect(() => {
@@ -96,18 +101,34 @@ export function OrderLinesEditor({
           </div>
           <div className="mt-2 grid gap-2 sm:grid-cols-[1.3fr_1.3fr_1fr]">
             <Select
-              value={l.projectId ?? ''}
+              value={l.stockItemId != null ? STOCK : (l.projectId ?? '')}
               onChange={(e) => {
+                if (e.target.value === STOCK) return set(i, { projectId: null, costCodeId: null, category: null, accountId: null, stockItemId: '' });
                 const projectId = e.target.value || null;
                 if (projectId) ensure(projectId);
-                set(i, { projectId, costCodeId: null, category: projectId ? (l.category ?? 'material') : null, accountId: null });
+                set(i, { projectId, costCodeId: null, category: projectId ? (l.category ?? 'material') : null, accountId: null, stockItemId: null });
               }}
               aria-label="Project"
             >
               <option value="">Overhead (no project)</option>
+              {stockItems.length > 0 && <option value={STOCK}>Stock into stores</option>}
               {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
             </Select>
-            {l.projectId ? (
+            {l.stockItemId != null ? (
+              <Select
+                value={l.stockItemId}
+                onChange={(e) => {
+                  const item = stockItems.find((s) => s.id === e.target.value);
+                  set(i, { stockItemId: e.target.value, ...(item ? { unit: item.unit, description: l.description || item.name } : {}) });
+                }}
+                required
+                className="sm:col-span-2"
+                aria-label="Stock item"
+              >
+                <option value="">Stock item… (booked to inventory)</option>
+                {stockItems.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.sku} · {s.name} ({s.unit})</option>)}
+              </Select>
+            ) : l.projectId ? (
               <>
                 <Select value={l.costCodeId ?? ''} onChange={(e) => set(i, { costCodeId: e.target.value || null })} required aria-label="Cost code">
                   <option value="">{codes[l.projectId]?.length === 0 ? 'No cost codes on this project' : 'Cost code…'}</option>
