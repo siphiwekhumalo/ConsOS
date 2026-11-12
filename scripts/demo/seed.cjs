@@ -98,7 +98,18 @@ const step = (s) => console.log(`\n▸ ${s}`);
 // ----------------------------------------------------------------- run
 
 (async () => {
-  if (!OWNER_URL) throw new Error('DATABASE_URL_OWNER is not set (run through "pnpm demo:seed" so .env is loaded)');
+  if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(SLUG) || process.argv.slice(2).some((a) => !a.startsWith('--'))) {
+    throw new Error(`"${process.argv.slice(2).join(' ')}" is not a valid organisation ID. Use letters, digits and hyphens, e.g. --slug=demo-pm`);
+  }
+  if (!OWNER_URL) {
+    throw new Error(
+      [
+        'DATABASE_URL_OWNER is not set. Add it to .env, or set it for this terminal. For the local Docker stack:',
+        "  PowerShell:  $env:DATABASE_URL_OWNER = 'postgres://constructos_owner:owner_local_dev@localhost:5434/constructos'",
+        "  bash:        export DATABASE_URL_OWNER='postgres://constructos_owner:owner_local_dev@localhost:5434/constructos'",
+      ].join('\n'),
+    );
+  }
   const health = await fetch(`${API}/api/v1/health`).catch(() => null);
   if (!health?.ok) throw new Error(`The API is not reachable at ${API}. Start the stack, or set CONSTRUCTOS_API.`);
 

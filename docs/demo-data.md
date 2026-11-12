@@ -23,7 +23,14 @@ All names, ID numbers, companies and figures are invented.
    DATABASE_URL_OWNER=postgres://constructos_owner:owner_local_dev@localhost:5434/constructos pnpm demo:seed
    ```
 
-   `--slug=<id>` creates another copy under a different organisation ID (default `demo`).
+   In PowerShell:
+
+   ```powershell
+   $env:DATABASE_URL_OWNER = 'postgres://constructos_owner:owner_local_dev@localhost:5434/constructos'
+   pnpm demo:seed
+   ```
+
+   `-- --slug=demo-pm` (letters, digits and hyphens) creates another copy under a different organisation ID (default `demo`).
    Set `CONSTRUCTOS_API` to seed a different API.
 
 3. Sign in at http://localhost:8070 with organisation ID `demo` and one of the
