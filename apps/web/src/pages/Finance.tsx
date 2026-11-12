@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { BarChart3, BookOpen, FileInput, FileOutput, FolderKanban, FunctionSquare, Landmark, Scale, TrendingUp, Wallet } from 'lucide-react';
+import { Banknote, BarChart3, BookOpen, FileInput, FileOutput, FolderKanban, FunctionSquare, Landmark, LayoutDashboard, PiggyBank, Scale, TrendingUp, Wallet } from 'lucide-react';
 import { api, type FinanceSettings, type Me, type Role } from '../api';
 import { useAsync } from '../lib/useAsync';
-import { zar } from '../lib/format';
+import { useSection } from '../lib/section';
+import { zar, zarCompact } from '../lib/format';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, PageHeader, Progress, Skeleton, Stat, StatusPill, Table, Tabs, Td, Th, Tr, errorMessage } from '../components/ui';
-import { ChartCard, TrendChart } from '../components/charts';
+import { BarList, ChartCard, ORDINAL, TrendChart } from '../components/charts';
+import { ActionCentreCard, CashflowChart, CostValueChart, ProfitChart } from '../components/analytics';
 import { RulesEngine } from './RulesEngine';
 import { Payables } from './finance/Payables';
 import { Receivables } from './finance/Receivables';
@@ -20,7 +22,7 @@ const compact = (v: number) => (Math.abs(v) >= 1e6 ? `R${(v / 1e6).toFixed(1)}m`
 const LEDGER: Role[] = ['owner', 'admin', 'finance'];
 
 export function Finance({ me }: { me: Me }) {
-  const [tab, setTab] = useState<Tab>('cvr');
+  const [tab, setTab] = useSection<Tab>('/finance', me);
   const role = me.user.role;
   const ledger = LEDGER.includes(role);
   const [settings, setSettings] = useState<FinanceSettings>();
@@ -29,7 +31,7 @@ export function Finance({ me }: { me: Me }) {
     if (ledger) void api.finance.settings().then(setSettings, (e) => setSetupError(errorMessage(e)));
   }, [ledger]);
   const ready = settings?.setUp ?? false;
-  const needsBooks = tab !== 'cvr' && tab !== 'rules';
+  const needsBooks = tab !== '' && tab !== 'cvr' && tab !== 'rules';
 
   return (
     <div>
@@ -38,10 +40,11 @@ export function Finance({ me }: { me: Me }) {
         description="Project cost-value reconciliation, and the company books: payables, receivables, banking, the general ledger and financial statements."
         eyebrow={<Badge tone="brand">Module 3</Badge>}
       />
-      <Tabs<Tab>
+      <Tabs<Tab | ''>
         value={tab}
         onChange={setTab}
         tabs={[
+          { id: '', label: 'Overview', icon: LayoutDashboard },
           { id: 'cvr', label: 'Portfolio CVR', icon: Scale },
           { id: 'payables', label: 'Payables', icon: FileInput },
           ...(ledger
@@ -79,7 +82,65 @@ export function Finance({ me }: { me: Me }) {
         </>
       )}
 
+      {tab === '' && <FinanceOverview ledger={ledger} booksReady={ready} />}
       {tab === 'cvr' && <PortfolioCvr />}
+    </div>
+  );
+}
+
+const when = <T,>(allowed: boolean, load: () => Promise<T>): Promise<T | undefined> => (allowed ? load() : Promise.resolve(undefined));
+const AGE_LABEL = { current: 'Not yet due', d1_30: '1–30 days late', d31_60: '31–60 days late', d61_90: '61–90 days late', d90_plus: 'Over 90 days late' } as const;
+
+/** The finance dashboard: project performance for everyone in finance; the books for finance and leadership. */
+function FinanceOverview({ ledger, booksReady }: { ledger: boolean; booksReady: boolean }) {
+  const books = ledger && booksReady;
+  const portfolio = useAsync(() => api.portfolio(), []);
+  const trends = useAsync(() => api.analytics.trends(12), []);
+  const alerts = useAsync(() => api.analytics.alerts(), []);
+  const cash = useAsync(() => when(books, () => api.analytics.cashflow(13)), [books]);
+  const ar = useAsync(() => when(books, () => api.finance.agedReceivables()), [books]);
+  const ap = useAsync(() => when(books, () => api.finance.agedPayables()), [books]);
+  const t = portfolio.data?.totals;
+  const sk = <Skeleton className="h-7 w-24" />;
+  return (
+    <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Certified to date" icon={TrendingUp} value={t ? zarCompact(t.certifiedValue) : sk} hint={t ? `of ${zarCompact(t.revisedContractValue)} revised contract value` : ''} />
+        <Stat label="Cost to date" icon={Wallet} value={t ? zarCompact(t.costToDate) : sk} hint={t ? `${zarCompact(t.committedCost)} more committed on orders` : ''} />
+        <Stat label="Margin to date" icon={Scale} value={t ? (t.marginToDatePct ? `${t.marginToDatePct}%` : '—') : sk} hint={t ? `${zar(t.marginToDate)} on certified work` : ''} />
+        <Stat label="Forecast final margin" icon={PiggyBank} value={t ? (t.forecastMarginPct ? `${t.forecastMarginPct}%` : '—') : sk} hint={t ? `${zar(t.forecastMargin)} at completion` : ''} />
+      </div>
+      {books && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label="Cash in bank" icon={Banknote} value={cash.data ? zarCompact(cash.data.opening) : sk} hint={cash.data ? `lowest ${zarCompact(cash.data.lowest.balance)} in the next ${cash.data.weeks} weeks` : ''} />
+          <Stat label="Owed by clients" icon={FileOutput} value={ar.data ? zarCompact(ar.data.totals.total) : sk} hint={ar.data ? `${zarCompact(Number(ar.data.totals.total) - Number(ar.data.totals.current))} overdue` : ''} />
+          <Stat label="Owed to suppliers" icon={FileInput} value={ap.data ? zarCompact(ap.data.totals.total) : sk} hint={ap.data ? `${zarCompact(Number(ap.data.totals.total) - Number(ap.data.totals.current))} overdue` : ''} />
+          <Stat label="Retention held by clients" icon={Landmark} value={t ? zarCompact(t.retentionHeld) : sk} hint="released at practical and final completion" />
+        </div>
+      )}
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        <CostValueChart trends={trends.data} />
+        {books ? <ProfitChart trends={trends.data} /> : <ActionCentreCard data={alerts.data} error={alerts.error} modules={['finance', 'projects']} title="Needs attention" />}
+      </div>
+      {books && (
+        <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr] xl:items-start">
+          <CashflowChart cash={cash.data} compact />
+          <ChartCard
+            title="Who owes us, by age"
+            subtitle="Outstanding customer invoices incl. VAT"
+            table={{ columns: ['Age', 'Amount'], rows: ar.data ? (Object.keys(AGE_LABEL) as (keyof typeof AGE_LABEL)[]).map((k) => [AGE_LABEL[k], zar(ar.data!.totals[k])]) : [] }}
+          >
+            {!ar.data ? <Skeleton className="h-40" /> : Number(ar.data.totals.total) === 0 ? <p className="text-sm text-ink-2">Nothing outstanding.</p> : (
+              <BarList
+                rows={(Object.keys(AGE_LABEL) as (keyof typeof AGE_LABEL)[]).map((k) => ({ label: AGE_LABEL[k], value: Number(ar.data!.totals[k]) }))}
+                format={(v) => zar(v)}
+                colorFor={(i) => ORDINAL[i]!}
+              />
+            )}
+          </ChartCard>
+        </div>
+      )}
+      {books && <ActionCentreCard data={alerts.data} error={alerts.error} modules={['finance', 'projects']} title="Needs attention" />}
     </div>
   );
 }

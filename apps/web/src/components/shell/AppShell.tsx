@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { ChevronRight, LogOut, Menu, Monitor, Moon, Search, Sun, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, LogOut, Menu, Monitor, Moon, Search, Sun, X } from 'lucide-react';
 import type { Me } from '../../api';
 import { label } from '../../lib/format';
 import { useTheme, type ThemePref } from '../../lib/theme';
 import { useCrumb } from '../../lib/crumb';
-import { ALL_NAV, type NavGroup } from '../../modules';
+import { ALL_NAV, sectionPath, type NavGroup, type NavItem } from '../../modules';
 import { Avatar, cx } from '../ui';
 import { CommandPalette } from './CommandPalette';
 
@@ -15,6 +15,21 @@ export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: N
   const location = useLocation();
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
+
+  // Module accordions: going into a module opens it and folds the others away;
+  // the chevrons open or close any module by hand.
+  const current = groups.flatMap((g) => g.items).find((i) => i.sections?.length && inModule(location.pathname, i.path));
+  const [openModules, setOpenModules] = useState<Set<string>>(() => new Set(current ? [current.path] : []));
+  useEffect(() => {
+    if (current) setOpenModules(new Set([current.path]));
+  }, [current?.path]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleModule = (path: string) =>
+    setOpenModules((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -53,27 +68,31 @@ export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: N
             <div key={gi} className={gi > 0 ? 'mt-5' : ''}>
               {g.label && <div className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{g.label}</div>}
               <div className="space-y-0.5">
-                {g.items.map((item) => (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end={item.path === '/'}
-                    className={({ isActive }) =>
-                      cx(
-                        'group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium transition-colors',
-                        isActive ? 'bg-brand-soft text-brand-ink' : 'text-ink-2 hover:bg-surface-3 hover:text-ink',
-                      )
-                    }
-                  >
-                    <item.icon className="size-4 shrink-0" strokeWidth={1.85} />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {!item.live && (
-                      <span className="rounded border border-dashed border-line-strong px-1 text-[10px] font-medium text-ink-3" title="Design preview with sample data">
-                        Preview
-                      </span>
-                    )}
-                  </NavLink>
-                ))}
+                {g.items.map((item) =>
+                  item.sections?.length ? (
+                    <ModuleAccordion key={item.path} item={item} open={openModules.has(item.path)} onToggle={() => toggleModule(item.path)} />
+                  ) : (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      end={item.path === '/'}
+                      className={({ isActive }) =>
+                        cx(
+                          'group flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium transition-colors',
+                          isActive ? 'bg-brand-soft text-brand-ink' : 'text-ink-2 hover:bg-surface-3 hover:text-ink',
+                        )
+                      }
+                    >
+                      <item.icon className="size-4 shrink-0" strokeWidth={1.85} />
+                      <span className="flex-1 truncate">{item.label}</span>
+                      {!item.live && (
+                        <span className="rounded border border-dashed border-line-strong px-1 text-[10px] font-medium text-ink-3" title="Design preview with sample data">
+                          Preview
+                        </span>
+                      )}
+                    </NavLink>
+                  ),
+                )}
               </div>
             </div>
           ))}
@@ -121,6 +140,55 @@ export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: N
   );
 }
 
+const inModule = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/** A module in the sidebar: the header toggles its pages; the pages are links. */
+function ModuleAccordion({ item, open, onToggle }: { item: NavItem; open: boolean; onToggle: () => void }) {
+  const { pathname } = useLocation();
+  const active = inModule(pathname, item.path);
+  const listId = `nav-${item.path.replace(/\W/g, '')}`;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={cx(
+          'group flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13.5px] font-medium transition-colors',
+          active ? 'text-brand-ink' : 'text-ink-2 hover:bg-surface-3 hover:text-ink',
+          active && !open && 'bg-brand-soft',
+        )}
+      >
+        <item.icon className="size-4 shrink-0" strokeWidth={1.85} />
+        <span className="flex-1 truncate">{item.label}</span>
+        <ChevronDown className={cx('size-3.5 shrink-0 text-ink-3 transition-transform', open ? 'rotate-0' : '-rotate-90')} aria-hidden />
+      </button>
+      {open && (
+        <ul id={listId} className="mb-1 ml-[1.1rem] mt-0.5 space-y-0.5 border-l border-line pl-2.5">
+          {item.sections!.map((s) => (
+            <li key={s.id}>
+              <NavLink
+                to={sectionPath(item, s)}
+                end
+                className={({ isActive }) =>
+                  cx(
+                    'flex h-7 items-center gap-2 rounded-md px-2 text-[13px] transition-colors',
+                    isActive ? 'bg-brand-soft font-medium text-brand-ink' : 'text-ink-2 hover:bg-surface-3 hover:text-ink',
+                  )
+                }
+              >
+                <s.icon className="size-3.5 shrink-0" strokeWidth={1.85} />
+                <span className="truncate">{s.label}</span>
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Logo() {
   return (
     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#2f5bd3] to-[#1d3f9e] shadow-card">
@@ -140,8 +208,12 @@ function Breadcrumbs() {
     [...ALL_NAV]
       .sort((a, b) => b.path.length - a.path.length)
       .find((n) => (n.path === '/' ? pathname === '/' : pathname === n.path || pathname.startsWith(`${n.path}/`))) ?? ALL_NAV[0]!;
+  const crumb = useCrumb();
+  // A module section ("/finance/payables") shows the section's name; deeper pages show their own crumb.
+  const sectionId = pathname.slice(root.path.length + 1).split('/')[0] ?? '';
+  const section = root.sections?.find((s) => s.id && s.id === sectionId);
+  const detail = section && pathname === `${root.path}/${section.id}` ? section.label : crumb;
   const parts = pathname === root.path ? [''] : ['', 'detail'];
-  const detail = useCrumb();
   return (
     <nav className="flex min-w-0 items-center gap-1.5 text-sm" aria-label="Breadcrumb">
       <Link to={root.path} className={cx('truncate font-medium', parts.length > 1 ? 'text-ink-3 hover:text-ink' : 'text-ink')}>

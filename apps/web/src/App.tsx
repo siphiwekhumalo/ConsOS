@@ -25,6 +25,7 @@ const Fleet = page(() => import('./pages/operations/Fleet'), 'Fleet');
 const Hse = page(() => import('./pages/operations/Hse'), 'Hse');
 const Portal = page(() => import('./pages/modules/Portal'), 'Portal');
 const Pipeline = page(() => import('./pages/commercial/Pipeline'), 'Pipeline');
+const CommercialOverview = page(() => import('./pages/commercial/CommercialOverview'), 'CommercialOverview');
 const Users = page(() => import('./pages/settings/Users'), 'Users');
 const AcceptInvite = page(() => import('./pages/AcceptInvite'), 'AcceptInvite');
 const EstimateDetail = page(() => import('./pages/commercial/EstimateDetail'), 'EstimateDetail');
@@ -133,18 +134,20 @@ export function App() {
         <Route path="/analytics" element={guard('/analytics', <Analytics me={me} />)} />
         <Route path="/projects" element={<Projects me={me} />} />
         <Route path="/projects/:projectId" element={<ProjectDetail me={me} />} />
-        <Route path="/commercial" element={guard('/commercial', <Pipeline me={me} />)} />
+        {/* Module pages take an optional section: /finance is the module dashboard, /finance/payables a page of it. */}
+        <Route path="/commercial" element={guard('/commercial', <CommercialOverview me={me} />)} />
+        <Route path="/commercial/board" element={guard('/commercial', <Pipeline me={me} />)} />
         <Route path="/commercial/:estimateId" element={guard('/commercial', <EstimateDetail me={me} />)} />
-        <Route path="/field" element={guard('/field', <FieldOps />)} />
-        <Route path="/hse" element={guard('/hse', <Hse me={me} />)} />
-        <Route path="/fleet" element={guard('/fleet', <Fleet me={me} />)} />
-        <Route path="/crm" element={guard('/crm', <Crm me={me} />)} />
+        <Route path="/field/:section?" element={guard('/field', <FieldOps me={me} />)} />
+        <Route path="/hse/:section?" element={guard('/hse', <Hse me={me} />)} />
+        <Route path="/fleet/:section?" element={guard('/fleet', <Fleet me={me} />)} />
+        <Route path="/crm/:section?" element={guard('/crm', <Crm me={me} />)} />
         <Route path="/estimating" element={guard('/estimating', <Estimating />)} />
-        <Route path="/finance" element={guard('/finance', <Finance me={me} />)} />
-        <Route path="/procurement" element={guard('/procurement', <Procurement me={me} />)} />
-        <Route path="/payroll" element={guard('/payroll', <Payroll me={me} />)} />
+        <Route path="/finance/:section?" element={guard('/finance', <Finance me={me} />)} />
+        <Route path="/procurement/:section?" element={guard('/procurement', <Procurement me={me} />)} />
+        <Route path="/payroll/:section?" element={guard('/payroll', <Payroll me={me} />)} />
         {/* Not /ai: that prefix belongs to the AI service behind the gateway. */}
-        <Route path="/agent" element={guard('/agent', <AiAgent />)} />
+        <Route path="/agent/:section?" element={guard('/agent', <AiAgent me={me} />)} />
         <Route path="/portal" element={guard('/portal', <Portal />)} />
         <Route path="/audit" element={guard('/audit', <Audit />)} />
         <Route path="/settings/users" element={guard('/settings/users', <Users me={me} />)} />

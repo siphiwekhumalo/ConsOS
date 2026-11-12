@@ -40,7 +40,9 @@ export function relative(v: string | Date) {
   return date(v);
 }
 
-export const label = (s: string) => s.replace(/_/g, ' ');
+/** "1 work order", "3 work orders", "1 person", "2 people". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-ZA')} ${n === 1 ? one : many}`;
+export const label =(s: string) => s.replace(/_/g, ' ');
 
 /** "project_manager" → "Project manager" (for option text, where CSS capitalisation doesn't apply). */
 export const sentence = (s: string) => {

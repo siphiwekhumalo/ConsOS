@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Award, Building2, CalendarClock, Phone, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
+import { Award, Building2, CalendarClock, LayoutDashboard, Phone, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
 import { api, type CrmAccount, type CrmActivity, type Me, type OppStage, type Opportunity } from '../../api';
 import { useAsync } from '../../lib/useAsync';
-import { date, dateTime, sentence, zar } from '../../lib/format';
+import { useSection } from '../../lib/section';
+import { BarList, ChartCard, ORDINAL } from '../../components/charts';
+import { ActionCentreCard } from '../../components/analytics';
+import { date, dateTime, plural, sentence, zar } from '../../lib/format';
 import { AmountInput, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Textarea, Th, Tr, cx } from '../../components/ui';
 
@@ -24,8 +27,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 const localDateTime = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : '');
 
 export function Crm({ me }: { me: Me }) {
-  const [tab, setTab] = useState<Tab>('pipeline');
+  const [tab, setTab] = useSection<Tab>('/crm', me);
   const dash = useAsync(() => api.crm.dashboard(), []);
+  const alerts = useAsync(() => api.analytics.alerts(), []);
   const opps = useAsync(() => api.crm.opportunities(), []);
   const accounts = useAsync(() => api.crm.accounts(), []);
   const [oppId, setOppId] = useState<string | null>(null);
@@ -48,15 +52,46 @@ export function Crm({ me }: { me: Me }) {
           </>
         }
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Tabs<Tab | ''>
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: '', label: 'Overview', icon: LayoutDashboard },
+          { id: 'pipeline', label: 'Pipeline', icon: Target, count: opps.data?.filter((o) => OPEN.includes(o.stage)).length },
+          { id: 'clients', label: 'Clients', icon: Building2, count: accounts.data?.length },
+          { id: 'activities', label: 'Activity log', icon: Phone },
+          { id: 'closed', label: 'Won and lost', icon: Award, count: opps.data?.filter((o) => !OPEN.includes(o.stage)).length },
+        ]}
+      />
+      {opps.error && <Alert>{opps.error}</Alert>}
+
+      {tab === '' && (
+      <div className="space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Open pipeline" icon={Target} value={d ? zar(d.pipeline.openValue) : '…'} hint={d ? `${d.pipeline.openCount} opportunities` : undefined} />
         <Stat label="Weighted pipeline" icon={TrendingUp} value={d ? zar(d.pipeline.weightedValue) : '…'} hint="value × probability" />
         <Stat label="Win rate (12 months)" icon={Award} value={d?.winRate.byCount ? `${d.winRate.byCount}%` : '—'} hint={d ? `${d.winRate.won} won, ${d.winRate.lost} lost · ${d.winRate.byValue ? `${d.winRate.byValue}% by value` : 'no value yet'}` : undefined} />
-        <Stat label="Due in 14 days" icon={CalendarClock} value={d ? String(d.deadlines.length) : '…'} hint={d ? `briefings and closings · ${d.followUps.filter((f) => f.overdue).length} follow-ups overdue` : undefined} />
+        <Stat label="Due in 14 days" icon={CalendarClock} value={d ? String(d.deadlines.length) : '…'} hint={d ? `briefings and closings · ${plural(d.followUps.filter((f) => f.overdue).length, 'follow-up')} overdue` : undefined} />
       </div>
 
+      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+        <ChartCard
+          title="Pipeline by stage"
+          subtitle="Value of open opportunities, and weighted by probability"
+          table={{ columns: ['Stage', 'Opportunities', 'Value', 'Weighted'], rows: (d?.pipeline.stages ?? []).map((s) => [sentence(s.stage), s.count, zar(s.value), zar(s.weighted)]) }}
+        >
+          {!d ? <Skeleton className="h-32" /> : (
+            <BarList
+              rows={OPEN.map((st) => d.pipeline.stages.find((s) => s.stage === st)).filter((s): s is NonNullable<typeof s> => Boolean(s)).map((s) => ({ label: sentence(s.stage), value: Number(s.value), note: `${s.count} · weighted ${zar(s.weighted)}` }))}
+              format={(v) => zar(v)}
+              colorFor={(i) => ORDINAL[Math.min(i + 1, ORDINAL.length - 1)]!}
+            />
+          )}
+        </ChartCard>
+        <ActionCentreCard data={alerts.data} error={alerts.error} modules={['crm']} title="Needs attention" />
+      </div>
       {d && (d.deadlines.length > 0 || d.followUps.length > 0) && (
-        <div className="mb-6 grid gap-6 xl:grid-cols-2">
+        <div className="grid gap-6 xl:grid-cols-2">
           {d.deadlines.length > 0 && (
             <Card>
               <CardHeader title="Tender deadlines" subtitle="Compulsory briefings and closing dates in the next 14 days" />
@@ -74,18 +109,8 @@ export function Crm({ me }: { me: Me }) {
           {d.followUps.length > 0 && <FollowUps items={d.followUps} onDone={reload} />}
         </div>
       )}
-
-      <Tabs<Tab>
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'pipeline', label: 'Pipeline', icon: Target, count: opps.data?.filter((o) => OPEN.includes(o.stage)).length },
-          { id: 'clients', label: 'Clients', icon: Building2, count: accounts.data?.length },
-          { id: 'activities', label: 'Activity log', icon: Phone },
-          { id: 'closed', label: 'Won and lost', icon: Award, count: opps.data?.filter((o) => !OPEN.includes(o.stage)).length },
-        ]}
-      />
-      {opps.error && <Alert>{opps.error}</Alert>}
+      </div>
+      )}
 
       {tab === 'pipeline' && (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">

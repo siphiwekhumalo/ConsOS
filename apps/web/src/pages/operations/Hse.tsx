@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import { ClipboardCheck, FileWarning, HardHat, ListChecks, Megaphone, Plus, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Users } from 'lucide-react';
 import { api, type CorrectiveAction, type Incident, type IncidentSeverity, type IncidentType, type InspectionRecord, type Me, type Ncr, type Project } from '../../api';
 import { useAsync } from '../../lib/useAsync';
+import { useSection } from '../../lib/section';
 import { date, dateTime, sentence, zar } from '../../lib/format';
+import { ActionCentreCard } from '../../components/analytics';
 import { AmountInput, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Textarea, Th, Tr, cx } from '../../components/ui';
-import { ChartCard, TrendChart } from '../../components/charts';
+import { BarList, ChartCard, TrendChart } from '../../components/charts';
 
-type Tab = 'overview' | 'incidents' | 'inspections' | 'ncrs' | 'actions' | 'talks';
+type Tab = 'incidents' | 'inspections' | 'ncrs' | 'actions' | 'talks';
 const REPORTERS = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance'];
 const SIGN_OFF = ['owner', 'admin', 'project_manager'];
 const TYPES: IncidentType[] = ['injury', 'near_miss', 'property_damage', 'environmental', 'dangerous_occurrence', 'vehicle'];
@@ -20,7 +22,8 @@ const SEV_TONE: Record<IncidentSeverity, 'neutral' | 'warning' | 'serious' | 'cr
 export function Hse({ me }: { me: Me }) {
   const role = me.user.role;
   const canReport = REPORTERS.includes(role);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useSection<Tab>('/hse', me);
+  const alerts = useAsync(() => api.analytics.alerts(), []);
   const kpis = useAsync(() => api.hse.kpis(), []);
   const incidents = useAsync(() => api.hse.incidents(), []);
   const inspections = useAsync(() => api.hse.inspections(), []);
@@ -45,19 +48,11 @@ export function Hse({ me }: { me: Me }) {
         eyebrow={<Badge tone="brand">Module 8</Badge>}
         actions={canReport && <Button icon={Megaphone} variant="danger" onClick={() => setReporting(true)}>Report incident</Button>}
       />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Days since last LTI" icon={ShieldCheck} value={k ? (k.daysSinceLastLti ?? 'None in period') : '…'} hint={k ? `${k.lostTimeInjuries} LTI · ${k.daysLost} days lost, last 12 months` : undefined} />
-        <Stat label="LTIFR" icon={HardHat} value={k?.ltifr ?? '—'} hint={k ? `per 1 000 000 hours · TRIFR ${k.trifr ?? '—'} · ${k.manHours.toLocaleString('en-ZA')} hours from site diaries` : undefined} />
-        <Stat label="Near misses" icon={TriangleAlert} value={k ? String(k.nearMisses) : '…'} hint="last 12 months: a healthy reporting culture" />
-        <Stat label="Open corrective actions" icon={ListChecks} value={k ? String(k.openActions) : '…'} hint={k ? `${k.overdueActions} overdue · ${k.openNcrs} open NCRs` : undefined} />
-      </div>
-      {k && k.unreported > 0 && <div className="mb-6"><Alert tone="warning" title={`${k.unreported} incident(s) may need reporting to an authority`}>OHS Act section 24 (Department of Employment and Labour) or COIDA (Compensation Fund). Open each flagged incident to record the date it was reported.</Alert></div>}
-
-      <Tabs<Tab>
+      <Tabs<Tab | ''>
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: 'overview', label: 'Overview', icon: ShieldCheck },
+          { id: '', label: 'Overview', icon: ShieldCheck },
           { id: 'incidents', label: 'Incidents', icon: ShieldAlert, count: incidents.data?.length },
           { id: 'inspections', label: 'Inspections', icon: ClipboardCheck, count: inspections.data?.length },
           { id: 'ncrs', label: 'NCRs', icon: FileWarning, count: ncrs.data?.filter((n) => n.status !== 'closed').length },
@@ -66,8 +61,19 @@ export function Hse({ me }: { me: Me }) {
         ]}
       />
 
-      {tab === 'overview' && (
-        <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      {tab === '' && (
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Days since last LTI" icon={ShieldCheck} value={k ? (k.daysSinceLastLti ?? 'None in period') : '…'} hint={k ? `${k.lostTimeInjuries} LTI · ${k.daysLost} days lost, last 12 months` : undefined} />
+        <Stat label="LTIFR" icon={HardHat} value={k?.ltifr ?? '—'} hint={k ? `per 1 000 000 hours · TRIFR ${k.trifr ?? '—'} · ${k.manHours.toLocaleString('en-ZA')} hours from site diaries` : undefined} />
+        <Stat label="Near misses" icon={TriangleAlert} value={k ? String(k.nearMisses) : '…'} hint="last 12 months: a healthy reporting culture" />
+        <Stat label="Open corrective actions" icon={ListChecks} value={k ? String(k.openActions) : '…'} hint={k ? `${k.overdueActions} overdue · ${k.openNcrs} open NCRs` : undefined} />
+      </div>
+      )}
+      {k && k.unreported > 0 && <div className="mb-6"><Alert tone="warning" title={`${k.unreported} incident(s) may need reporting to an authority`}>OHS Act section 24 (Department of Employment and Labour) or COIDA (Compensation Fund). Open each flagged incident to record the date it was reported.</Alert></div>}
+
+      {tab === '' && (
+        <div className="space-y-6">
+        <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr] xl:items-start">
           <ChartCard title="Incidents by month" subtitle="All reported events, of which recordable (medical treatment or worse) and near misses" table={{ columns: ['Month', 'All', 'Recordable', 'Near misses'], rows: (k?.monthly ?? []).map((m) => [m.month, m.incidents, m.recordable, m.nearMisses]) }}>
             {!k?.monthly.length ? <EmptyState icon={ShieldCheck} title="No incidents in the last 12 months" /> : (
               <TrendChart data={k.monthly} xKey="month" format={(v) => String(Math.round(v))} series={[
@@ -77,7 +83,31 @@ export function Hse({ me }: { me: Me }) {
               ]} />
             )}
           </ChartCard>
-          <ActionList title="Overdue and due actions" actions={(actions.data ?? []).filter((a) => a.status === 'open').slice(0, 8)} canComplete={canReport} onChanged={reloadAll} />
+          <ActionCentreCard data={alerts.data} error={alerts.error} modules={['hse']} title="Needs attention" />
+        </div>
+        <div className="grid gap-6 xl:grid-cols-[1fr_1fr_1.4fr] xl:items-start">
+          <ChartCard
+            title="Incidents by type"
+            subtitle="All reported events"
+            table={{ columns: ['Type', 'Incidents'], rows: TYPES.map((t) => [sentence(t), (incidents.data ?? []).filter((i) => i.type === t).length]) }}
+          >
+            {!incidents.data ? <Skeleton className="h-32" /> : incidents.data.length === 0 ? <p className="text-sm text-ink-2">No incidents reported.</p> : (
+              <BarList rows={TYPES.map((t) => ({ label: sentence(t), value: incidents.data!.filter((i) => i.type === t).length })).filter((r) => r.value > 0).sort((a, b) => b.value - a.value)} format={(v) => String(v)} />
+            )}
+          </ChartCard>
+          <Card>
+            <CardHeader title="Inspections" subtitle="Signed checklists, all time" />
+            {!inspections.data ? <Skeleton className="mt-3 h-24" /> : (
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-center">
+                <div className="rounded-lg border border-line p-3"><dt className="text-xs text-ink-3">Pass rate</dt><dd className="mt-1 text-lg font-semibold">{inspections.data.length ? `${Math.round((inspections.data.filter((i) => i.passed).length / inspections.data.length) * 100)}%` : '—'}</dd></div>
+                <div className="rounded-lg border border-line p-3"><dt className="text-xs text-ink-3">Inspections</dt><dd className="mt-1 text-lg font-semibold">{inspections.data.length}</dd></div>
+                <div className="rounded-lg border border-line p-3"><dt className="text-xs text-ink-3">Open NCRs</dt><dd className="mt-1 text-lg font-semibold">{k?.openNcrs ?? '—'}</dd></div>
+                <div className="rounded-lg border border-line p-3"><dt className="text-xs text-ink-3">Toolbox talks</dt><dd className="mt-1 text-lg font-semibold">{talks.data?.length ?? '—'}</dd></div>
+              </dl>
+            )}
+          </Card>
+          <ActionList title="Open corrective actions" actions={(actions.data ?? []).filter((a) => a.status === 'open').slice(0, 6)} canComplete={canReport} onChanged={reloadAll} />
+        </div>
         </div>
       )}
 

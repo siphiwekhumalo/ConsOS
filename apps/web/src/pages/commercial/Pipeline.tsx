@@ -1,10 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { AlertTriangle, ArrowRight, Ban, ClipboardList, FileSearch, Inbox, Lock, Plus, Search, Send, TrendingDown } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Ban, FileSearch, Inbox, Lock, Plus, Search, Send } from 'lucide-react';
 import { api, type EstimateHeader, type EstimateStage, type Me } from '../../api';
 import { useAsync } from '../../lib/useAsync';
 import { num, relative, zarCompact } from '../../lib/format';
-import { Alert, Badge, Button, Dialog, EmptyState, Field, Input, PageHeader, Skeleton, Stat, cx, errorMessage } from '../../components/ui';
+import { Alert, Badge, Button, Dialog, EmptyState, Field, Input, PageHeader, Skeleton, cx, errorMessage } from '../../components/ui';
+import { CommercialTabs } from './CommercialOverview';
 import { LockDialog } from './EstimateDetail';
 import { EDIT_ROLES, STAGES, canMove } from './stages';
 
@@ -69,17 +70,10 @@ export function Pipeline({ me }: { me: Me }) {
         actions={EDIT_ROLES.includes(me.user.role) && <Button icon={Plus} onClick={() => setCreating(true)}>New estimate</Button>}
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Open estimates" icon={ClipboardList} value={data ? num(open.length) : <Skeleton className="h-7 w-10" />} hint="not yet baselined" />
-        <Stat label="Pipeline value" icon={Inbox} value={data ? zarCompact(pipelineValue) : <Skeleton className="h-7 w-20" />} hint="client-priced, open estimates" />
-        <Stat label="Estimates with flags" icon={AlertTriangle} value={data ? num(flagged) : <Skeleton className="h-7 w-10" />} hint="scope or pricing discrepancies" />
-        <Stat
-          label="Margin leakage at risk"
-          icon={TrendingDown}
-          value={data ? zarCompact(leakage) : <Skeleton className="h-7 w-20" />}
-          hint="internal cost the client won’t pay"
-        />
-      </div>
+      <CommercialTabs value="board" />
+      <p className="mb-4 text-[13px] text-ink-2">
+        {data ? `${num(open.length)} open estimates worth ${zarCompact(pipelineValue)} · ${num(flagged)} with flags · ${zarCompact(leakage)} margin leakage at risk` : <Skeleton className="h-4 w-80" />}
+      </p>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative w-72">
