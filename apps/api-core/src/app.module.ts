@@ -28,6 +28,7 @@ import { PlantController } from './operations/plant.controller';
 import { HseController } from './operations/hse.controller';
 import { PayrollController } from './payroll/payroll.controller';
 import { CrmController } from './crm/crm.controller';
+import { CrmSalesController } from './crm/sales.controller';
 import { InventoryController } from './inventory/inventory.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
 import { PmController } from './pm/pm.controller';
@@ -85,6 +86,7 @@ export class AppModule {
         HseController,
         PayrollController,
         CrmController,
+        CrmSalesController,
         InventoryController,
         AnalyticsController,
         PmController,

@@ -81,7 +81,9 @@ export const PERMISSIONS: PermissionDef[] = [
 
   // ---------------------------------------------------------------- commercial
   def('crm.view', 'Commercial', 'See clients and the tender pipeline', '', 'OAPF'),
-  def('crm.edit', 'Commercial', 'Work clients and opportunities', '', 'OAPF'),
+  def('crm.edit', 'Commercial', 'Work clients and opportunities', 'Also leads, campaigns, contact roles and saved views.', 'OAPF'),
+  def('crm.quotas', 'Commercial', 'Set sales quotas', 'Monthly targets the forecast measures people against.', 'OA'),
+  def('crm.settings', 'Commercial', 'Manage lead assignment rules', 'Who new leads go to, by sector, province and source.', 'OA'),
   def('estimates.view', 'Commercial', 'See estimates', '', 'OAPFSV'),
   def('estimates.edit', 'Commercial', 'Create and edit estimates', '', 'OAPF'),
   def('estimates.review', 'Commercial', 'Send estimates to technical review', '', 'OAP'),

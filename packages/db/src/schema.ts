@@ -390,6 +390,10 @@ export const customers = pgTable('customers', {
   website: text('website'),
   accountManagerId: uuid('account_manager_id'),
   notes: text('notes').notNull().default(''),
+  parentId: uuid('parent_id'),
+  accountType: text('account_type').$type<'prospect' | 'customer' | 'partner' | 'competitor'>().notNull().default('customer'),
+  annualRevenue: numeric('annual_revenue', { precision: 18, scale: 2 }),
+  employees: integer('employees'),
   ...timestamps,
 });
 
@@ -435,6 +439,10 @@ export const opportunities = pgTable('opportunities', {
   closeReason: text('close_reason'),
   competitor: text('competitor'),
   closedAt: timestamp('closed_at', { withTimezone: true }),
+  forecastCategory: text('forecast_category').$type<'pipeline' | 'best_case' | 'commit' | 'omitted'>(),
+  nextStep: text('next_step'),
+  campaignId: uuid('campaign_id'),
+  leadId: uuid('lead_id'),
   createdBy: uuid('created_by').notNull(),
   ...timestamps,
 });
@@ -442,7 +450,9 @@ export const opportunities = pgTable('opportunities', {
 export const crmActivities = pgTable('crm_activities', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull(),
-  customerId: uuid('customer_id').notNull(),
+  customerId: uuid('customer_id'),
+  leadId: uuid('lead_id'),
+  assignedTo: uuid('assigned_to'),
   opportunityId: uuid('opportunity_id'),
   contactId: uuid('contact_id'),
   kind: text('kind').notNull(),
@@ -1412,3 +1422,4 @@ export type FieldQuery = typeof fieldQueries.$inferSelect;
 
 // Work management (0018+), kept in its own file.
 export * from './schema-work';
+export * from './schema-crm';
