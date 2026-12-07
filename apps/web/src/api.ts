@@ -259,6 +259,7 @@ export interface CostCodeRow {
   description: string;
   budget: string;
   variationBudget: string;
+  revisionBudget: string;
   revisedBudget: string;
   cost: string;
   committed: string;
@@ -348,6 +349,71 @@ export interface ProjectControls {
   variations: VariationView[];
   unclaimed: UnclaimedQuery[];
   valuations: ValuationView[];
+  budgetRevisions: BudgetRevision[];
+  /** Approved variations whose cost estimate still feeds the budget automatically. */
+  revisableVariations: { id: string; ref: string; title: string; costEstimate: string; costCodeId: string | null }[];
+}
+
+export type ChangeStatus = 'draft' | 'submitted' | 'approved' | 'rejected';
+
+export interface BudgetRevision {
+  id: string;
+  ref: string;
+  revisionNo: number;
+  reason: string;
+  status: ChangeStatus;
+  variationId: string | null;
+  variation: LinkedVariation | null;
+  lines: { id: string; costCodeId: string; costCode: string; amount: string }[];
+  net: string;
+  transfer: boolean;
+  createdBy: string;
+  decisionNote: string | null;
+  decidedAt: string | null;
+}
+
+export interface ChangeOrderLine {
+  id: string;
+  poLineId: string | null;
+  lineNo: number | null;
+  description: string;
+  unit: string | null;
+  quantity: string;
+  unitPrice: string;
+  vatRate: string | null;
+  costCode: string | null;
+}
+
+export interface ChangeOrder {
+  id: string;
+  ref: string;
+  changeNo: number;
+  projectId: string;
+  subcontractId: string | null;
+  poId: string | null;
+  description: string;
+  amount: string;
+  status: ChangeStatus;
+  createdBy: string;
+  decisionNote: string | null;
+  decidedAt: string | null;
+  target: { kind: 'subcontract' | 'po'; id: string; label: string; supplier: string };
+  variation: LinkedVariation | null;
+  lines: ChangeOrderLine[];
+}
+
+export interface ChangeOrders {
+  changes: ChangeOrder[];
+  story: { originalValue: string; approvedChanges: string; pendingChanges: string; revisedValue: string; projectedValue: string } | null;
+}
+
+export interface ChangeOrderInput {
+  subcontractId?: string;
+  poId?: string;
+  variationId?: string | null;
+  description: string;
+  amount?: string;
+  lines?: { poLineId?: string | null; description?: string | null; unit?: string | null; quantity: string; unitPrice: string; vatRate?: '0' | '15' | null; costCodeId?: string | null; category?: CostCategory | null }[];
 }
 
 export interface Portfolio {
@@ -1787,6 +1853,11 @@ export const api = {
       timeImpactDays?: number;
     },
   ) => post<ProjectControls>(`/api/v1/projects/${projectId}/variations`, body),
+  addBudgetRevision: (projectId: string, body: { reason: string; variationId?: string | null; lines: { costCodeId: string; amount: string }[] }) =>
+    post<ProjectControls & { created: { id: string; ref: string } }>(`/api/v1/projects/${projectId}/budget-revisions`, body),
+  deleteBudgetRevision: (projectId: string, id: string) => request<ProjectControls>(`/api/v1/projects/${projectId}/budget-revisions/${id}`, { method: 'DELETE' }),
+  transitionBudgetRevision: (projectId: string, id: string, body: { to: ChangeStatus; note?: string }) =>
+    post<ProjectControls>(`/api/v1/projects/${projectId}/budget-revisions/${id}/transition`, body),
   transitionVariation: (projectId: string, id: string, body: { to: VariationStatus; valueApproved?: string; note?: string }) =>
     post<ProjectControls>(`/api/v1/projects/${projectId}/variations/${id}/transition`, body),
   addValuation: (projectId: string, body: { periodEnd: string; workDoneToDate: string; materialsOnSite?: string; notes?: string }) =>
@@ -1907,6 +1978,11 @@ export const api = {
       patch<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}`, body),
     deleteCertificate: (id: string, certId: string) => request<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}`, { method: 'DELETE' }),
     certify: (id: string, certId: string, body: { invoiceNo?: string; invoiceDate?: string }) => post<Subcontract>(`/api/v1/procurement/subcontracts/${id}/certificates/${certId}/certify`, body),
+
+    changeOrders: (q: { projectId?: string; subcontractId?: string; poId?: string }) => request<ChangeOrders>(`/api/v1/procurement/change-orders${qs(q)}`),
+    addChangeOrder: (body: ChangeOrderInput) => post<ChangeOrders & { created: { id: string; ref: string } }>('/api/v1/procurement/change-orders', body),
+    deleteChangeOrder: (id: string) => request<ChangeOrders>(`/api/v1/procurement/change-orders/${id}`, { method: 'DELETE' }),
+    transitionChangeOrder: (id: string, body: { to: ChangeStatus; note?: string }) => post<ChangeOrders>(`/api/v1/procurement/change-orders/${id}/transition`, body),
 
     bbbee: (from?: string, to?: string) => request<BbbeeReport>(`/api/v1/procurement/reports/bbbee${qs({ from, to })}`),
   },

@@ -61,12 +61,19 @@ export function timeBarDaysLeft(v: Pick<Variation, 'status' | 'notifiedOn' | 'ti
 
 // ----------------------------------------------------------------- CVR
 
+export interface BudgetRevisionInput {
+  variationId: string | null;
+  lines: { costCodeId: string; amount: string }[];
+}
+
 export interface CostCodeRow {
   id: string;
   code: string;
   description: string;
   budget: string;
   variationBudget: string;
+  /** Approved budget revisions (transfers and adjustments) on this code. */
+  revisionBudget: string;
   revisedBudget: string;
   cost: string;
   /** Ordered or subcontracted but not yet invoiced / certified. */
@@ -116,10 +123,15 @@ export function cvr(
   project: { contractValue: string | null },
   codes: CostCode[],
   entries: Pick<CostEntry, 'costCodeId' | 'amount' | 'entryDate'>[],
-  variations: Pick<Variation, 'status' | 'valueClaimed' | 'valueApproved' | 'costEstimate' | 'costCodeId'>[],
+  variations: (Pick<Variation, 'status' | 'valueClaimed' | 'valueApproved' | 'costEstimate' | 'costCodeId'> & { id?: string })[],
   valuations: Pick<Valuation, 'status' | 'periodEnd' | 'grossToDate' | 'retentionToDate' | 'netToDate' | 'valuationNo' | 'amountDue'>[],
   /** Committed, uninvoiced cost per cost code (open orders, uncertified subcontract value). */
   commitments: Map<string, string> = new Map(),
+  /**
+   * Approved budget revisions. One tied to a variation replaces that
+   * variation's automatic budget (its cost estimate on its cost code).
+   */
+  revisions: BudgetRevisionInput[] = [],
 ): { summary: CvrSummary; costCodes: CostCodeRow[]; monthly: CvrMonth[] } {
   const costBy = new Map<string, D>();
   for (const e of entries) costBy.set(e.costCodeId, (costBy.get(e.costCodeId) ?? new Decimal(0)).plus(d(e.amount)));
@@ -128,7 +140,11 @@ export function cvr(
   const pending = variations.filter((v) => v.status === 'draft' || v.status === 'submitted');
   const varBudgetBy = new Map<string, D>();
   let unallocatedVarCost = new Decimal(0);
+  const revisedFor = new Set(revisions.map((r) => r.variationId).filter((x): x is string => Boolean(x)));
+  const revisionBy = new Map<string, D>();
+  for (const r of revisions) for (const l of r.lines) revisionBy.set(l.costCodeId, (revisionBy.get(l.costCodeId) ?? new Decimal(0)).plus(d(l.amount)));
   for (const v of approved) {
+    if (v.id && revisedFor.has(v.id)) continue;
     if (v.costCodeId) varBudgetBy.set(v.costCodeId, (varBudgetBy.get(v.costCodeId) ?? new Decimal(0)).plus(d(v.costEstimate)));
     else unallocatedVarCost = unallocatedVarCost.plus(d(v.costEstimate));
   }
@@ -142,7 +158,8 @@ export function cvr(
   const rows = codes.map((c): CostCodeRow => {
     const budget = d(c.budget);
     const varBudget = varBudgetBy.get(c.id) ?? new Decimal(0);
-    const revised = budget.plus(varBudget);
+    const revBudget = revisionBy.get(c.id) ?? new Decimal(0);
+    const revised = budget.plus(varBudget).plus(revBudget);
     const cost = costBy.get(c.id) ?? new Decimal(0);
     const committed = d(commitments.get(c.id));
     const remaining = revised.minus(cost);
@@ -161,6 +178,7 @@ export function cvr(
       description: c.description,
       budget: money(budget),
       variationBudget: money(varBudget),
+      revisionBudget: money(revBudget),
       revisedBudget: money(revised),
       cost: money(cost),
       committed: money(committed),

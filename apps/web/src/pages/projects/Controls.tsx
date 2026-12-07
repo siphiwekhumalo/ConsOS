@@ -4,6 +4,7 @@ import { RaiseVariationDialog, type VariationSource } from '../../components/Rai
 import { Banknote, FileSignature, Landmark, ListTree, Pencil, Plus, Receipt, Scale, Trash2, TrendingUp, Undo2, Wallet } from 'lucide-react';
 import {
   api,
+  type BudgetRevision,
   type CostCategory,
   type ProjectControls,
   type Role,
@@ -97,7 +98,7 @@ export function Controls({ projectId, role, onProjectChanged }: { projectId: str
         ]}
       />
 
-      {sub === 'cvr' && <Cvr data={data} canEdit={canEdit} canEditTerms={TERMS_EDITORS.includes(role)} run={run} onProjectChanged={() => { onProjectChanged(); void load(); }} />}
+      {sub === 'cvr' && <Cvr data={data} canEdit={canEdit} canApprove={canApprove} canEditTerms={TERMS_EDITORS.includes(role)} run={run} onProjectChanged={() => { onProjectChanged(); void load(); }} />}
       {sub === 'costs' && <Costs data={data} canEdit={canEdit} run={run} />}
       {sub === 'variations' && <Variations data={data} canEdit={canEdit} canApprove={canApprove} run={run} />}
       {sub === 'valuations' && <Valuations data={data} canEdit={canEdit} canApprove={canApprove} run={run} />}
@@ -113,7 +114,7 @@ const amountInput = (value: string, onChange: (v: string) => void, opts: { allow
 
 // =========================================================================== CVR & budget
 
-function Cvr({ data, canEdit, canEditTerms, run, onProjectChanged }: { data: ProjectControls; canEdit: boolean; canEditTerms: boolean; run: Run; onProjectChanged: () => void }) {
+function Cvr({ data, canEdit, canApprove, canEditTerms, run, onProjectChanged }: { data: ProjectControls; canEdit: boolean; canApprove: boolean; canEditTerms: boolean; run: Run; onProjectChanged: () => void }) {
   const pid = data.project.id;
   const [editing, setEditing] = useState<ProjectControls['costCodes'][number] | 'new' | null>(null);
   const [terms, setTerms] = useState(false);
@@ -211,6 +212,7 @@ function Cvr({ data, canEdit, canEditTerms, run, onProjectChanged }: { data: Pro
                 <Th>Cost code</Th>
                 <Th right>Budget</Th>
                 <Th right>Variations</Th>
+                <Th right>Revisions</Th>
                 <Th right>Cost to date</Th>
                 <Th right>Committed</Th>
                 <Th right>To complete</Th>
@@ -229,6 +231,7 @@ function Cvr({ data, canEdit, canEditTerms, run, onProjectChanged }: { data: Pro
                     </Td>
                     <Td right>{zar(c.budget)}</Td>
                     <Td right className="text-ink-2">{c.variationBudget === '0.00' ? '—' : zar(c.variationBudget)}</Td>
+                    <Td right className={neg(c.revisionBudget) ? 'text-critical-ink' : 'text-ink-2'}>{c.revisionBudget === '0.00' ? '—' : zar(c.revisionBudget)}</Td>
                     <Td right>{zar(c.cost)}</Td>
                     <Td right className="text-ink-2">{c.committed === '0.00' ? '—' : zar(c.committed)}</Td>
                     <Td right className="text-ink-2">{zar(c.costToComplete)}</Td>
@@ -255,9 +258,160 @@ function Cvr({ data, canEdit, canEditTerms, run, onProjectChanged }: { data: Pro
         )}
       </Card>
 
+      {data.costCodes.length > 0 && <BudgetRevisions data={data} canEdit={canEdit} canApprove={canApprove} run={run} />}
+
       <CostCodeDialog projectId={pid} code={editing} onClose={() => setEditing(null)} run={run} />
       <TermsDialog open={terms} onClose={() => setTerms(false)} data={data} onSaved={onProjectChanged} />
     </div>
+  );
+}
+
+/**
+ * Budget revisions: numbered adjustments and transfers between cost codes. A
+ * revision for an approved variation replaces that variation's automatic
+ * budget (its cost estimate on its cost code).
+ */
+function BudgetRevisions({ data, canEdit, canApprove, run }: { data: ProjectControls; canEdit: boolean; canApprove: boolean; run: Run }) {
+  const pid = data.project.id;
+  const [raising, setRaising] = useState<{ variationId: string } | 'new' | null>(null);
+  const [rejecting, setRejecting] = useState<BudgetRevision | null>(null);
+  const [note, setNote] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const act = async (fn: () => Promise<ProjectControls>) => {
+    setNotice(null);
+    try {
+      await run(fn);
+    } catch (err) {
+      setNotice(errorMessage(err));
+    }
+  };
+  return (
+    <Card padded={false}>
+      <div className="p-5 pb-4">
+        <CardHeader
+          title="Budget revisions"
+          subtitle="Move budget between cost codes or adjust it, with a reason and an approval. Approved revisions feed the revised budget above."
+          actions={canEdit && <Button size="sm" variant="secondary" icon={Plus} onClick={() => setRaising('new')}>Budget revision</Button>}
+        />
+        {canEdit && data.revisableVariations.length > 0 && (
+          <div className="mt-3 rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
+            <div className="mb-1.5 text-ink-2">Approved variations budgeted automatically from their cost estimate. Revise the budget to spread or adjust it:</div>
+            <ul className="space-y-1">
+              {data.revisableVariations.map((v) => (
+                <li key={v.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs">{v.ref}</span> <span>{v.title}</span>
+                  <span className="num text-ink-3">{zar(v.costEstimate)}</span>
+                  <Button size="sm" variant="ghost" onClick={() => setRaising({ variationId: v.id })}>Revise budget</Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {notice && <div className="mt-3"><Alert>{notice}</Alert></div>}
+      </div>
+      {data.budgetRevisions.length === 0 ? (
+        <EmptyState icon={ListTree} title="No budget revisions" />
+      ) : (
+        <Table>
+          <thead><tr><Th>Ref</Th><Th>Reason</Th><Th>Lines</Th><Th>Status</Th><Th right>Net</Th><Th /></tr></thead>
+          <tbody>
+            {data.budgetRevisions.map((r) => (
+              <Tr key={r.id}>
+                <Td mono>{r.ref}</Td>
+                <Td>
+                  <div className="font-medium">{r.reason}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-1">
+                    {r.transfer && <Badge tone="neutral">transfer</Badge>}
+                    {r.variation && <Badge tone="brand">for {r.variation.ref}</Badge>}
+                  </div>
+                  {r.decisionNote && <div className="mt-1 text-xs text-ink-3">“{r.decisionNote}”</div>}
+                </Td>
+                <Td>
+                  <ul className="text-xs">
+                    {r.lines.map((l) => <li key={l.id} className="num"><span className="font-mono text-ink-3">{l.costCode}</span> <span className={neg(l.amount) ? 'text-critical-ink' : ''}>{zar(l.amount, true)}</span></li>)}
+                  </ul>
+                </Td>
+                <Td><Badge tone={VARIATION_TONE[r.status]} dot><span className="capitalize">{r.status}</span></Badge></Td>
+                <Td right className={neg(r.net) ? 'text-critical-ink' : ''}>{zar(r.net)}</Td>
+                <Td className="text-right">
+                  <div className="flex justify-end gap-1">
+                    {canEdit && r.status === 'draft' && (
+                      <>
+                        <Button size="sm" variant="ghost" icon={Trash2} aria-label={`Delete ${r.ref}`} onClick={() => void act(() => api.deleteBudgetRevision(pid, r.id))} />
+                        <Button size="sm" variant="secondary" onClick={() => void act(() => api.transitionBudgetRevision(pid, r.id, { to: 'submitted' }))}>Submit</Button>
+                      </>
+                    )}
+                    {r.status === 'submitted' && canEdit && <Button size="sm" variant="ghost" icon={Undo2} aria-label="Back to draft" onClick={() => void act(() => api.transitionBudgetRevision(pid, r.id, { to: 'draft' }))} />}
+                    {r.status === 'submitted' && canApprove && (
+                      <>
+                        <Button size="sm" variant="ghost" onClick={() => { setNote(''); setRejecting(r); }}>Reject</Button>
+                        <Button size="sm" onClick={() => void act(() => api.transitionBudgetRevision(pid, r.id, { to: 'approved' }))}>Approve</Button>
+                      </>
+                    )}
+                  </div>
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <RevisionDialog data={data} open={raising} onClose={() => setRaising(null)} run={run} />
+      <FormDialog open={rejecting !== null} onClose={() => setRejecting(null)} title={rejecting ? `Reject ${rejecting.ref}` : ''} submitLabel="Reject"
+        onSubmit={() => run(() => api.transitionBudgetRevision(pid, rejecting!.id, { to: 'rejected', note }))}>
+        <Field label="Reason"><Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} required maxLength={2000} /></Field>
+      </FormDialog>
+    </Card>
+  );
+}
+
+function RevisionDialog({ data, open, onClose, run }: { data: ProjectControls; open: { variationId: string } | 'new' | null; onClose: () => void; run: Run }) {
+  const [reason, setReason] = useState('');
+  const [variationId, setVariationId] = useState('');
+  const [lines, setLines] = useState<{ costCodeId: string; amount: string }[]>([]);
+  useEffect(() => {
+    if (!open) return;
+    const v = open !== 'new' ? data.revisableVariations.find((x) => x.id === open.variationId) : undefined;
+    setVariationId(v?.id ?? '');
+    setReason(v ? `Budget for ${v.ref}: ${v.title}` : '');
+    setLines(v ? [{ costCodeId: v.costCodeId ?? '', amount: v.costEstimate }] : [{ costCodeId: '', amount: '' }, { costCodeId: '', amount: '' }]);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const net = lines.reduce((t, l) => t + Number(l.amount || 0), 0);
+  const setLine = (i: number, patch: Partial<{ costCodeId: string; amount: string }>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  return (
+    <FormDialog
+      open={open !== null}
+      onClose={onClose}
+      title="Budget revision"
+      description="Positive amounts add budget to a cost code, negative amounts take it away. Lines that net to zero are a transfer."
+      submitLabel="Save draft"
+      onSubmit={() => run(() => api.addBudgetRevision(data.project.id, { reason, variationId: variationId || null, lines: lines.filter((l) => l.costCodeId && l.amount) }))}
+    >
+      <Field label="Reason"><Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={2000} /></Field>
+      <Field label="For variation" hint="Optional. Replaces the variation's automatic budget once approved.">
+        <Select value={variationId} onChange={(e) => setVariationId(e.target.value)}>
+          <option value="">None</option>
+          {data.variations.filter((v) => v.status === 'approved').map((v) => <option key={v.id} value={v.id}>{v.ref} · {v.title}</option>)}
+        </Select>
+      </Field>
+      <div className="space-y-2">
+        {lines.map((l, i) => (
+          <div key={i} className="grid grid-cols-[1fr_10rem_auto] items-end gap-2">
+            <Field label={i === 0 ? 'Cost code' : ''}>
+              <Select value={l.costCodeId} onChange={(e) => setLine(i, { costCodeId: e.target.value })} required={i === 0}>
+                <option value="">Choose…</option>
+                {data.costCodes.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.description}</option>)}
+              </Select>
+            </Field>
+            <Field label={i === 0 ? 'Amount (R)' : ''}><AmountInput value={l.amount} onChange={(amount) => setLine(i, { amount })} allowNegative required={i === 0} /></Field>
+            <Button type="button" size="sm" variant="ghost" icon={Trash2} aria-label="Remove line" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, j) => j !== i))} />
+          </div>
+        ))}
+        <div className="flex items-center">
+          <Button type="button" size="sm" variant="ghost" icon={Plus} onClick={() => setLines([...lines, { costCodeId: '', amount: '' }])}>Add line</Button>
+          <span className="ml-auto text-sm text-ink-2">Net <span className="num font-semibold text-ink">{zar(net.toFixed(2))}</span>{net === 0 && lines.filter((l) => l.amount).length > 1 ? ' · transfer' : ''}</span>
+        </div>
+      </div>
+    </FormDialog>
   );
 }
 

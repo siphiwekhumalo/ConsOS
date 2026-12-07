@@ -1428,3 +1428,63 @@ export type FieldQuery = typeof fieldQueries.$inferSelect;
 // Work management (0018+), kept in its own file.
 export * from './schema-work';
 export * from './schema-crm';
+
+// ---------------------------------------------------------------- change orders and budget revisions (0027)
+export const changeStatus = pgEnum('change_status', ['draft', 'submitted', 'approved', 'rejected']);
+
+export const commitmentChanges = pgTable('commitment_changes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  changeNo: integer('change_no').notNull(),
+  subcontractId: uuid('subcontract_id'),
+  poId: uuid('po_id'),
+  variationId: uuid('variation_id'),
+  description: text('description').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull().default('0'),
+  status: changeStatus('status').notNull().default('draft'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decidedBy: uuid('decided_by'),
+  decisionNote: text('decision_note'),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export const commitmentChangeLines = pgTable('commitment_change_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  changeId: uuid('change_id').notNull(),
+  poLineId: uuid('po_line_id'),
+  description: text('description'),
+  unit: text('unit'),
+  quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 2 }).notNull(),
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }),
+  costCodeId: uuid('cost_code_id'),
+  category: costCategory('category'),
+});
+
+export const budgetRevisions = pgTable('budget_revisions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  revisionNo: integer('revision_no').notNull(),
+  reason: text('reason').notNull(),
+  variationId: uuid('variation_id'),
+  status: changeStatus('status').notNull().default('draft'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decidedBy: uuid('decided_by'),
+  decisionNote: text('decision_note'),
+  createdBy: uuid('created_by').notNull(),
+  ...timestamps,
+});
+
+export const budgetRevisionLines = pgTable('budget_revision_lines', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  revisionId: uuid('revision_id').notNull(),
+  costCodeId: uuid('cost_code_id').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+});

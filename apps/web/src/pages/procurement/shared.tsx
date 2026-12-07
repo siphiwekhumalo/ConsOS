@@ -36,6 +36,7 @@ const TONE: Record<string, 'neutral' | 'brand' | 'good' | 'warning' | 'critical'
   completed: 'good',
   cancelled: 'critical',
   terminated: 'critical',
+  rejected: 'critical',
 };
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

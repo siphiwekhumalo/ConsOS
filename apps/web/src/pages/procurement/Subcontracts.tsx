@@ -6,6 +6,7 @@ import { date, zar } from '../../lib/format';
 import { AmountInput, FormDialog, useAction } from '../../components/forms';
 import { Alert, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, Progress, Select, Skeleton, Table, Td, Textarea, Th, Tr } from '../../components/ui';
 import { StatusBadge, today, useCostCodes } from './shared';
+import { ChangeOrdersPanel } from './ChangeOrders';
 
 const CERTIFIERS = ['owner', 'admin', 'finance'];
 
@@ -146,6 +147,11 @@ function SubcontractDetail({ id, me, onClose, onChanged }: { id: string | null; 
                   ))}
                 </tbody>
               </Table>
+            </div>
+          )}
+          {sc.status !== 'draft' && (
+            <div className="border-t border-line pt-4">
+              <ChangeOrdersPanel target={{ kind: 'subcontract', id: sc.id, projectId: sc.projectId, live: sc.status === 'active' }} me={me} onApplied={() => void api.procurement.subcontract(sc.id).then(update)} />
             </div>
           )}
           <CertificateDialog sc={sc} cert={editingCert} onClose={() => setEditingCert(null)} onDone={update} />

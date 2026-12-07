@@ -6,6 +6,7 @@ import { date, zar } from '../../lib/format';
 import { FormDialog, useAction } from '../../components/forms';
 import { Alert, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, Select, Skeleton, Table, Td, Textarea, Th, Tr } from '../../components/ui';
 import { OrderLinesEditor, StatusBadge, blankOrderLine, today } from './shared';
+import { ChangeOrdersPanel } from './ChangeOrders';
 
 const BUYERS = ['owner', 'admin', 'project_manager', 'finance'];
 const DELIVERY: Record<string, string> = { none: 'Not delivered', part_received: 'Part delivered', received: 'Delivered' };
@@ -214,6 +215,16 @@ function OrderDetail({ id, me, stores, onClose, onChanged, onEdit }: { id: strin
               <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">Supplier invoices</h4>
               <ul className="text-sm text-ink-2">{po.invoices!.map((i) => <li key={i.id}>{i.invoiceNo} · {date(i.invoiceDate)} · {zar(i.total, true)} · <span className="capitalize">{i.status.replace('_', ' ')}</span></li>)}</ul>
               {po.invoices!.some((i) => i.status === 'draft') && <p className="mt-1 text-xs text-ink-3">Draft invoices are approved under Finance › Payables, where the three-way match is checked.</p>}
+            </div>
+          )}
+
+          {po.projectId && (po.status === 'approved' || po.status === 'closed') && (
+            <div className="border-t border-line pt-4">
+              <ChangeOrdersPanel
+                target={{ kind: 'po', id: po.id, projectId: po.projectId, live: po.status === 'approved', lines: po.lines ?? [] }}
+                me={me}
+                onApplied={() => void api.procurement.order(po.id).then(update)}
+              />
             </div>
           )}
 

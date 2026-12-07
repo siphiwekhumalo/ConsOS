@@ -25,6 +25,23 @@ import { commitmentsByCostCode } from '../procurement/commitments';
 import { Decimal } from '@constructos/dsl-parser';
 import { nextVariationRef, variationFromSource } from './variation-source';
 import { riskRef } from '../pm/calc';
+import { revisionNet, revisionRef } from '../procurement/change-orders';
+
+/** Approved budget revisions with their lines, for the CVR. */
+async function approvedRevisions(tx: Tx, projectId?: string) {
+  const rows = await tx
+    .select({ id: BR.id, projectId: BR.projectId, variationId: BR.variationId, costCodeId: BRL.costCodeId, amount: BRL.amount })
+    .from(BR)
+    .innerJoin(BRL, eq(BRL.revisionId, BR.id))
+    .where(and(eq(BR.status, 'approved'), projectId ? eq(BR.projectId, projectId) : undefined));
+  const by = new Map<string, { projectId: string; variationId: string | null; lines: { costCodeId: string; amount: string }[] }>();
+  for (const r of rows) {
+    const cur = by.get(r.id) ?? { projectId: r.projectId, variationId: r.variationId, lines: [] };
+    cur.lines.push({ costCodeId: r.costCodeId, amount: r.amount });
+    by.set(r.id, cur);
+  }
+  return [...by.values()];
+}
 
 const P = schema.projects;
 const CC = schema.costCodes;
@@ -33,6 +50,8 @@ const V = schema.variations;
 const VAL = schema.valuations;
 const FQ = schema.fieldQueries;
 const RK = schema.pmRisks;
+const BR = schema.budgetRevisions;
+const BRL = schema.budgetRevisionLines;
 const queryRef = (kind: string, no: number) => `${kind === 'rfi' ? 'RFI' : 'SI'}-${String(no).padStart(3, '0')}`;
 
 const amount = z.string().regex(/^\d{1,16}(\.\d{1,2})?$/, 'amount as a decimal string, e.g. "1250.00"');
@@ -82,6 +101,20 @@ const FromSource = z.object({
 const VariationTransition = z.object({
   to: z.enum(['draft', 'submitted', 'approved', 'rejected']),
   valueApproved: signedAmount.optional(),
+  note: z.string().trim().max(2000).optional(),
+});
+
+const RevisionBody = z.object({
+  reason: z.string().trim().min(1).max(2000),
+  variationId: z.string().uuid().nullable().optional(),
+  lines: z
+    .array(z.object({ costCodeId: z.string().uuid(), amount: signedAmount.refine((v) => !/^-?0+(\.0+)?$/.test(v), 'amount cannot be zero') }))
+    .min(1)
+    .max(50)
+    .refine((ls) => new Set(ls.map((l) => l.costCodeId)).size === ls.length, 'each cost code once'),
+});
+const ChangeTransition = z.object({
+  to: z.enum(['draft', 'submitted', 'approved', 'rejected']),
   note: z.string().trim().max(2000).optional(),
 });
 
@@ -139,6 +172,7 @@ export class ControlsController {
         tx.select().from(VAL),
       ]);
       const commitments = await commitmentsByCostCode(tx);
+      const revisions = await approvedRevisions(tx);
       const rows = projects.map((proj) => {
         const r = cvr(
           proj,
@@ -147,6 +181,7 @@ export class ControlsController {
           vars.filter((v) => v.projectId === proj.id),
           vals.filter((v) => v.projectId === proj.id),
           commitments,
+          revisions.filter((x) => x.projectId === proj.id),
         );
         return {
           project: { id: proj.id, code: proj.code, name: proj.name, status: proj.status },
@@ -161,6 +196,7 @@ export class ControlsController {
         vars,
         vals.filter((v) => v.status === 'certified' || v.status === 'paid'),
         commitments,
+        revisions,
       );
       // The portfolio "latest certificate" is the sum of each project's latest, not one global latest.
       const sum = (k: 'certifiedValue' | 'retentionHeld' | 'certifiedNet' | 'paidToDate') =>
@@ -419,6 +455,97 @@ export class ControlsController {
     });
   }
 
+  // ================================================================ budget revisions
+
+  /** A numbered budget adjustment or transfer between cost codes, optionally for an approved variation. */
+  @Post('projects/:projectId/budget-revisions')
+  @Permission('controls.edit')
+  createRevision(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(new ZodBodyPipe(RevisionBody)) body: z.infer<typeof RevisionBody>) {
+    this.requireRole(p, EDITORS);
+    let created = { id: '', ref: '' };
+    return this.mutate(p, projectId, async (tx) => {
+      const [last] = await tx.select({ no: BR.revisionNo }).from(BR).where(eq(BR.projectId, projectId)).orderBy(desc(BR.revisionNo)).limit(1);
+      const revisionNo = (last?.no ?? 0) + 1;
+      const [r] = await tx
+        .insert(BR)
+        .values({ tenantId: p.tenantId, projectId, revisionNo, reason: body.reason, variationId: body.variationId ?? null, createdBy: p.userId })
+        .returning();
+      await tx.insert(BRL).values(body.lines.map((l) => ({ tenantId: p.tenantId, revisionId: r!.id, costCodeId: l.costCodeId, amount: l.amount })));
+      created = { id: r!.id, ref: revisionRef(revisionNo) };
+      await this.audit(tx, p, 'budget_revision.created', 'budget_revision', r!.id, { projectId, ref: created.ref, reason: body.reason, lines: body.lines, ...revisionNet(body.lines) });
+    }).then((c) => ({ ...c, created }));
+  }
+
+  @Patch('projects/:projectId/budget-revisions/:id')
+  @Permission('controls.edit')
+  updateRevision(
+    @CurrentUser() p: Principal,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBodyPipe(RevisionBody.partial())) body: Partial<z.infer<typeof RevisionBody>>,
+  ) {
+    this.requireRole(p, EDITORS);
+    return this.mutate(p, projectId, async (tx) => {
+      const r = await this.revision(tx, projectId, id);
+      if (r.status !== 'draft') throw new ConflictException(`${revisionRef(r.revisionNo)} is ${r.status}; return it to draft first`);
+      const { lines, ...head } = body;
+      if (Object.keys(head).length) await tx.update(BR).set(head).where(eq(BR.id, id));
+      if (lines) {
+        await tx.delete(BRL).where(eq(BRL.revisionId, id));
+        await tx.insert(BRL).values(lines.map((l) => ({ tenantId: p.tenantId, revisionId: id, costCodeId: l.costCodeId, amount: l.amount })));
+      }
+      await this.audit(tx, p, 'budget_revision.updated', 'budget_revision', id, { projectId, ref: revisionRef(r.revisionNo), changes: body });
+    });
+  }
+
+  @Delete('projects/:projectId/budget-revisions/:id')
+  @Permission('controls.edit')
+  deleteRevision(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('id', ParseUUIDPipe) id: string) {
+    this.requireRole(p, EDITORS);
+    return this.mutate(p, projectId, async (tx) => {
+      const r = await this.revision(tx, projectId, id);
+      await tx.delete(BR).where(eq(BR.id, id));
+      await this.audit(tx, p, 'budget_revision.deleted', 'budget_revision', id, { projectId, ref: revisionRef(r.revisionNo) });
+    });
+  }
+
+  @Post('projects/:projectId/budget-revisions/:id/transition')
+  @HttpCode(200)
+  @Permission('controls.edit')
+  transitionRevision(
+    @CurrentUser() p: Principal,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodBodyPipe(ChangeTransition)) body: z.infer<typeof ChangeTransition>,
+  ) {
+    return this.mutate(p, projectId, async (tx) => {
+      const r = await this.revision(tx, projectId, id);
+      const ref = revisionRef(r.revisionNo);
+      const key = `${r.status}>${body.to}`;
+      const allowed: Record<string, UserRole[]> = {
+        'draft>submitted': EDITORS,
+        'submitted>draft': EDITORS,
+        'submitted>approved': APPROVERS,
+        'submitted>rejected': APPROVERS,
+      };
+      if (!allowed[key]) throw new ConflictException(`Cannot move ${ref} from ${r.status} to ${body.to}`);
+      this.requireRole(p, allowed[key]);
+      if ((body.to === 'approved' || body.to === 'rejected') && r.createdBy === p.userId && p.role !== 'owner') {
+        throw new ForbiddenException('Someone other than the person who raised it must decide a budget revision');
+      }
+      if (body.to === 'rejected' && !body.note) throw new BadRequestException('Give the reason for rejecting it');
+      const set: Partial<typeof BR.$inferInsert> = { status: body.to };
+      if (body.to === 'submitted') set.submittedAt = new Date();
+      if (body.to === 'approved' || body.to === 'rejected') {
+        set.decidedAt = new Date();
+        set.decidedBy = p.userId;
+        set.decisionNote = body.note ?? null;
+      }
+      await tx.update(BR).set(set).where(eq(BR.id, id));
+      await this.audit(tx, p, `budget_revision.${body.to}`, 'budget_revision', id, { projectId, ref, from: r.status, to: body.to, note: body.note ?? null });
+    }, 'That variation already has an approved budget revision');
+  }
+
   // ================================================================ valuations
 
   @Post('projects/:projectId/valuations')
@@ -544,6 +671,12 @@ export class ControlsController {
     return appendAudit(tx, { tenantId: p.tenantId, actorUserId: p.userId, action, entityType, entityId, payload });
   }
 
+  private async revision(tx: Tx, projectId: string, id: string) {
+    const [r] = await tx.select().from(BR).where(and(eq(BR.id, id), eq(BR.projectId, projectId)));
+    if (!r) throw new NotFoundException('Budget revision not found');
+    return r;
+  }
+
   private async variation(tx: Tx, projectId: string, id: string) {
     const [v] = await tx.select().from(V).where(and(eq(V.id, id), eq(V.projectId, projectId)));
     if (!v) throw new NotFoundException('Variation not found');
@@ -591,7 +724,14 @@ export class ControlsController {
       tx.select().from(V).where(eq(V.projectId, projectId)).orderBy(desc(V.notifiedOn)),
       tx.select().from(VAL).where(eq(VAL.projectId, projectId)).orderBy(desc(VAL.valuationNo)),
     ]);
-    const report = cvr(proj, codes, entries, vars, vals, await commitmentsByCostCode(tx, projectId));
+    const [revs, revLines] = await Promise.all([
+      tx.select().from(BR).where(eq(BR.projectId, projectId)).orderBy(desc(BR.revisionNo)),
+      tx.select({ l: BRL }).from(BRL).innerJoin(BR, eq(BR.id, BRL.revisionId)).where(eq(BR.projectId, projectId)),
+    ]);
+    const approvedRevs = revs
+      .filter((r) => r.status === 'approved')
+      .map((r) => ({ variationId: r.variationId, lines: revLines.filter((x) => x.l.revisionId === r.id).map((x) => x.l) }));
+    const report = cvr(proj, codes, entries, vars, vals, await commitmentsByCostCode(tx, projectId), approvedRevs);
     // Where each variation came from, and RFIs or instructions with a cost or time impact not yet claimed.
     const [fromQueries, fromIssues, unclaimed] = await Promise.all([
       tx.select({ variationId: FQ.variationId, id: FQ.id, kind: FQ.kind, no: FQ.queryNo, subject: FQ.subject }).from(FQ).where(and(eq(FQ.projectId, projectId), isNotNull(FQ.variationId))),
@@ -637,6 +777,18 @@ export class ControlsController {
       variations: vars.map((v) => ({ ...v, timeBarDaysLeft: timeBarDaysLeft(v), source: sourceOf.get(v.id) ?? null })),
       unclaimed: unclaimed.map(({ no, ...q }) => ({ ...q, kind: q.kind as 'rfi' | 'si', ref: queryRef(q.kind, no) })),
       valuations: vals,
+      budgetRevisions: revs.map((r) => {
+        const lines = revLines
+          .filter((x) => x.l.revisionId === r.id)
+          .map((x) => ({ id: x.l.id, costCodeId: x.l.costCodeId, costCode: codeOf.get(x.l.costCodeId) ?? '', amount: x.l.amount }))
+          .sort((a, b) => a.costCode.localeCompare(b.costCode));
+        const v = r.variationId ? vars.find((x) => x.id === r.variationId) : undefined;
+        return { ...r, ref: revisionRef(r.revisionNo), lines, ...revisionNet(lines), variation: v ? { id: v.id, ref: v.ref, status: v.status } : null };
+      }),
+      /** Approved variations whose cost estimate still feeds the budget automatically (no approved revision yet). */
+      revisableVariations: vars
+        .filter((v) => v.status === 'approved' && !approvedRevs.some((r) => r.variationId === v.id))
+        .map((v) => ({ id: v.id, ref: v.ref, title: v.title, costEstimate: v.costEstimate, costCodeId: v.costCodeId })),
     };
   }
 

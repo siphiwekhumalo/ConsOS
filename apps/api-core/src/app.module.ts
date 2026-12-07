@@ -24,6 +24,7 @@ import { PurchaseOrdersService } from './procurement/orders.service';
 import { OrdersController } from './procurement/orders.controller';
 import { RfqsController } from './procurement/rfqs.controller';
 import { SubcontractsController } from './procurement/subcontracts.controller';
+import { ChangeOrdersController } from './procurement/change-orders.controller';
 import { PlantController } from './operations/plant.controller';
 import { HseController } from './operations/hse.controller';
 import { PayrollController } from './payroll/payroll.controller';
@@ -82,6 +83,7 @@ export class AppModule {
         OrdersController,
         RfqsController,
         SubcontractsController,
+        ChangeOrdersController,
         PlantController,
         HseController,
         PayrollController,
