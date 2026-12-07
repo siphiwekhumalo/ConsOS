@@ -300,7 +300,14 @@ export interface VariationView {
   timeImpactDays: number;
   decisionNote: string | null;
   decidedAt: string | null;
+  /** The RFI, site instruction or issue it was raised from. */
+  source: { kind: VariationSourceKind; id: string; ref: string; subject: string } | null;
 }
+export type VariationSourceKind = 'rfi' | 'si' | 'issue';
+/** A link from a source to the variation it became. */
+export interface LinkedVariation { id: string; ref: string; status: VariationStatus }
+/** An RFI or instruction with a cost or time impact and no variation yet. */
+export interface UnclaimedQuery { id: string; kind: 'rfi' | 'si'; ref: string; subject: string; raisedOn: string; respondedOn: string | null; costImpact: boolean; timeImpactDays: number }
 
 export interface ValuationView {
   id: string;
@@ -339,6 +346,7 @@ export interface ProjectControls {
   monthly: CvrMonth[];
   costs: CostEntryView[];
   variations: VariationView[];
+  unclaimed: UnclaimedQuery[];
   valuations: ValuationView[];
 }
 
@@ -608,6 +616,7 @@ export interface FieldQuery {
   timeImpactDays: number;
   overdue: boolean;
   daysOpen: number;
+  variation: LinkedVariation | null;
 }
 export type RateCategory = 'insulation' | 'cladding' | 'scaffolding' | 'access' | 'refractory' | 'preliminaries' | 'other';
 export interface RateItemInput { code: string; description: string; unit: string; category: RateCategory; labourHours: string; materialCost: string; wastePct: string; plantCost: string; subcontractCost: string; notes?: string; isActive?: boolean }
@@ -756,6 +765,7 @@ export interface PmRisk {
   reviewOn: string | null;
   reviewDue: boolean;
   closedOn: string | null;
+  variation: LinkedVariation | null;
 }
 export type RiskInput = { kind?: 'risk' | 'issue'; title: string; description?: string; category?: RiskCategory; likelihood: number; impact: number; ownerId?: string | null; mitigation?: string; reviewOn?: string | null };
 export type MeetingKind = 'progress' | 'site' | 'client' | 'design' | 'safety' | 'other';
@@ -1760,6 +1770,8 @@ export const api = {
   ) => post<ProjectControls>(`/api/v1/projects/${projectId}/costs`, body),
   reverseCost: (projectId: string, id: string, reason: string) =>
     post<ProjectControls>(`/api/v1/projects/${projectId}/costs/${id}/reverse`, { reason }),
+  variationFromSource: (projectId: string, body: { kind: VariationSourceKind; sourceId: string; ref?: string; valueClaimed?: string; costEstimate?: string; costCodeId?: string | null; timeBarDays?: number | null }) =>
+    post<ProjectControls & { created: { id: string; ref: string } }>(`/api/v1/projects/${projectId}/variations/from-source`, body),
   addVariation: (
     projectId: string,
     body: {

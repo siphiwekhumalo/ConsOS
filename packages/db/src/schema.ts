@@ -1320,11 +1320,12 @@ export const pmRisks = pgTable('pm_risks', {
   status: text('status').notNull().default('open'),
   reviewOn: date('review_on'),
   closedOn: date('closed_on'),
+  variationId: uuid('variation_id'),
   createdBy: uuid('created_by').notNull(),
   ...timestamps,
 });
 
-export type PmTask = typeof pmTasks.$inferSelect;
+export type PmTask =typeof pmTasks.$inferSelect;
 export type PmTaskStatus = (typeof pmTaskStatus.enumValues)[number];
 export type PmPriority = (typeof pmPriority.enumValues)[number];
 export type PmMilestone = typeof pmMilestones.$inferSelect;

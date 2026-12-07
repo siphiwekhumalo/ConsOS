@@ -10,6 +10,7 @@ import { LedgerService, ledgerError } from '../ledger/ledger.service';
 
 const Q = schema.fieldQueries;
 const P = schema.projects;
+const V = schema.variations;
 const STAFF: UserRole[] = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance', 'viewer'];
 const WORKERS: UserRole[] = ['owner', 'admin', 'project_manager', 'site_foreman'];
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date as YYYY-MM-DD');
@@ -46,12 +47,13 @@ export class FieldQueriesController {
   list(@CurrentUser() p: Principal, @Query('projectId') projectId?: string, @Query('kind') kind?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
-        .select({ q: Q, projectCode: P.code, projectName: P.name })
+        .select({ q: Q, projectCode: P.code, projectName: P.name, variationRef: V.ref, variationStatus: V.status })
         .from(Q)
         .innerJoin(P, eq(P.id, Q.projectId))
+        .leftJoin(V, eq(V.id, Q.variationId))
         .where(and(projectId ? eq(Q.projectId, projectId) : undefined, kind === 'rfi' || kind === 'si' ? eq(Q.kind, kind) : undefined))
         .orderBy(desc(Q.raisedOn), desc(Q.queryNo));
-      return rows.map((r) => this.view(r.q, r.projectCode, r.projectName));
+      return rows.map((r) => this.view(r.q, r.projectCode, r.projectName, r.variationRef, r.variationStatus));
     });
   }
 
@@ -120,12 +122,12 @@ export class FieldQueriesController {
   }
 
   private async load(tx: Tx, id: string) {
-    const [r] = await tx.select({ q: Q, projectCode: P.code, projectName: P.name }).from(Q).innerJoin(P, eq(P.id, Q.projectId)).where(eq(Q.id, id));
+    const [r] = await tx.select({ q: Q, projectCode: P.code, projectName: P.name, variationRef: V.ref, variationStatus: V.status }).from(Q).innerJoin(P, eq(P.id, Q.projectId)).leftJoin(V, eq(V.id, Q.variationId)).where(eq(Q.id, id));
     if (!r) throw new NotFoundException('Query not found');
-    return this.view(r.q, r.projectCode, r.projectName);
+    return this.view(r.q, r.projectCode, r.projectName, r.variationRef, r.variationStatus);
   }
 
-  private view(q: typeof Q.$inferSelect, projectCode: string, projectName: string) {
+  private view(q: typeof Q.$inferSelect, projectCode: string, projectName: string, variationRef: string | null = null, variationStatus: string | null = null) {
     const t = today();
     const end = q.respondedOn ?? t;
     return {
@@ -133,6 +135,7 @@ export class FieldQueriesController {
       ref: ref(q.kind, q.queryNo),
       projectCode,
       projectName,
+      variation: q.variationId && variationRef ? { id: q.variationId, ref: variationRef, status: variationStatus } : null,
       overdue: q.status === 'open' && q.requiredBy !== null && q.requiredBy < t,
       daysOpen: Math.max(0, Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${q.raisedOn}T00:00:00Z`)) / 86_400_000)),
     };

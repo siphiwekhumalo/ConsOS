@@ -330,13 +330,14 @@ export class PmController {
   risks(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
-        .select({ r: R, projectCode: P.code, ownerName: U.fullName })
+        .select({ r: R, projectCode: P.code, ownerName: U.fullName, variationRef: schema.variations.ref, variationStatus: schema.variations.status })
         .from(R)
         .innerJoin(P, eq(P.id, R.projectId))
         .leftJoin(U, eq(U.id, R.ownerId))
+        .leftJoin(schema.variations, eq(schema.variations.id, R.variationId))
         .where(projectId ? eq(R.projectId, projectId) : undefined)
         .orderBy(desc(R.score), asc(R.riskNo));
-      const list = rows.map(({ r, projectCode, ownerName }) => ({ ...r, ref: riskRef(r.riskNo), projectCode, ownerName, band: riskBand(r.score ?? r.likelihood * r.impact), reviewDue: Boolean(r.reviewOn && r.reviewOn <= today() && r.status !== 'closed') }));
+      const list = rows.map(({ r, projectCode, ownerName, variationRef, variationStatus }) => ({ ...r, ref: riskRef(r.riskNo), projectCode, ownerName, variation: r.variationId && variationRef ? { id: r.variationId, ref: variationRef, status: variationStatus } : null, band: riskBand(r.score ?? r.likelihood * r.impact), reviewDue: Boolean(r.reviewOn && r.reviewOn <= today() && r.status !== 'closed') }));
       return { risks: list, heatMap: heatMap(list) };
     });
   }

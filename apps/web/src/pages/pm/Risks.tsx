@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api, type PmRisk, type RiskCategory } from '../../api';
+import { RaiseVariationDialog, VariationLink, canRaiseVariations, type VariationSource } from '../../components/RaiseVariation';
 import { date, sentence } from '../../lib/format';
 import { FormDialog } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Field, Input, Select, Skeleton, StatusPill, Table, Td, Textarea, Th, Tr, cx, errorMessage } from '../../components/ui';
@@ -63,6 +64,9 @@ export function Risks({ ctx }: { ctx: PmCtx }) {
   const [status, setStatus] = useState('live');
   const [cell, setCell] = useState<[number, number] | null>(null);
   const [editing, setEditing] = useState<PmRisk | 'new' | null>(null);
+  const [toVariation, setToVariation] = useState<VariationSource | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const raiser = canRaiseVariations(ctx.me);
   useEffect(() => {
     void api.pm.risks(ctx.projectId || undefined).then(setData, (e) => setError(errorMessage(e)));
   }, [ctx.projectId, ctx.version]);
@@ -77,6 +81,7 @@ export function Risks({ ctx }: { ctx: PmCtx }) {
   return (
     <div className="space-y-6">
       {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone="good">{notice}</Alert>}
       <div className="grid gap-6 xl:grid-cols-[22rem_1fr] xl:items-start">
         <Card>
           <CardHeader title="Heat map" subtitle="Open risks and issues. Select a cell to filter the register." />
@@ -104,7 +109,7 @@ export function Risks({ ctx }: { ctx: PmCtx }) {
           </div>
           {!data ? <Skeleton className="m-5 h-40" /> : list.length === 0 ? <Empty>Nothing in the register for this selection.</Empty> : (
             <Table>
-              <thead><tr><Th>Ref</Th><Th>Risk or issue</Th><Th>Score</Th><Th>Owner</Th><Th>Status</Th><Th>Review</Th></tr></thead>
+              <thead><tr><Th>Ref</Th><Th>Risk or issue</Th><Th>Score</Th><Th>Owner</Th><Th>Status</Th><Th>Review</Th><Th>Variation</Th></tr></thead>
               <tbody>
                 {list.map((r) => (
                   <Tr key={r.id} onClick={() => setEditing(r)}>
@@ -117,6 +122,7 @@ export function Risks({ ctx }: { ctx: PmCtx }) {
                     <Td className="text-ink-2">{r.ownerName ?? '—'}</Td>
                     <Td className="capitalize text-ink-2">{r.status}</Td>
                     <Td className={r.reviewDue ? 'font-medium text-critical-ink' : 'text-ink-2'}>{r.reviewOn ? `${r.reviewDue ? 'Due ' : ''}${date(r.reviewOn)}` : '—'}</Td>
+                    <Td><span onClick={(e) => e.stopPropagation()}>{r.kind === 'issue' && <VariationLink variation={r.variation} canRaise={raiser} onRaise={() => setToVariation({ kind: 'issue', id: r.id, ref: r.ref, subject: r.title, projectId: r.projectId })} />}</span></Td>
                   </Tr>
                 ))}
               </tbody>
@@ -125,6 +131,7 @@ export function Risks({ ctx }: { ctx: PmCtx }) {
         </Card>
       </div>
       <RiskDialog ctx={ctx} risk={editing} onClose={() => setEditing(null)} />
+      <RaiseVariationDialog source={toVariation} onClose={() => setToVariation(null)} onDone={(ref) => { setNotice(`${toVariation?.ref} raised as variation ${ref}.`); setToVariation(null); ctx.changed(); }} />
     </div>
   );
 }

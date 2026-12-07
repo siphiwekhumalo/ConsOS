@@ -3,6 +3,7 @@ import { CheckCircle2, MessageSquareQuote, Plus } from 'lucide-react';
 import { api, type FieldQuery, type Me, type Project } from '../../api';
 import { date } from '../../lib/format';
 import { FormDialog, useAction } from '../../components/forms';
+import { RaiseVariationDialog, VariationLink, canRaiseVariations, type VariationSource } from '../../components/RaiseVariation';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, Select, Skeleton, StatusPill, Table, Td, Textarea, Th, Tr, errorMessage } from '../../components/ui';
 
 const WORKERS = ['owner', 'admin', 'project_manager', 'site_foreman'];
@@ -17,6 +18,10 @@ export function Queries({ me, projects }: { me: Me; projects: Project[] }) {
   const [status, setStatus] = useState('live');
   const [raising, setRaising] = useState<'rfi' | 'si' | null>(null);
   const [open, setOpen] = useState<FieldQuery | null>(null);
+  const [toVariation, setToVariation] = useState<VariationSource | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const raiser = canRaiseVariations(me);
+  const raise = (q: FieldQuery) => setToVariation({ kind: q.kind, id: q.id, ref: q.ref, subject: q.subject, projectId: q.projectId });
   const load = () => api.field.queries().then(setList, (e) => setError(errorMessage(e)));
   useEffect(() => { void load(); }, []);
   const canWork = WORKERS.includes(me.user.role);
@@ -25,6 +30,7 @@ export function Queries({ me, projects }: { me: Me; projects: Project[] }) {
 
   return (
     <div className="space-y-4">
+      {notice && <Alert tone="good">{notice}</Alert>}
       <div className="flex flex-wrap items-center gap-2">
         <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="w-60" aria-label="Type">
           <option value="">RFIs and instructions</option><option value="rfi">RFIs only</option><option value="si">Site instructions only</option>
@@ -45,7 +51,7 @@ export function Queries({ me, projects }: { me: Me; projects: Project[] }) {
         <div className="p-5 pb-4"><CardHeader title="Requests for information and site instructions" subtitle="An RFI asks the engineer or client a question; a site instruction is their direction to us. Either may change cost or time, which is the start of a variation." /></div>
         {!list ? <Skeleton className="m-5 h-40" /> : shown.length === 0 ? <EmptyState icon={MessageSquareQuote} title="Nothing here">Raise an RFI when the drawings or specification leave a question open.</EmptyState> : (
           <Table>
-            <thead><tr><Th>Ref</Th><Th>Subject</Th><Th>Project</Th><Th>Party</Th><Th>Raised</Th><Th>Required by</Th><Th>Status</Th><Th>Impact</Th></tr></thead>
+            <thead><tr><Th>Ref</Th><Th>Subject</Th><Th>Project</Th><Th>Party</Th><Th>Raised</Th><Th>Required by</Th><Th>Status</Th><Th>Impact</Th><Th>Variation</Th></tr></thead>
             <tbody>
               {shown.map((q) => (
                 <Tr key={q.id} onClick={() => setOpen(q)}>
@@ -57,6 +63,7 @@ export function Queries({ me, projects }: { me: Me; projects: Project[] }) {
                   <Td className={q.overdue ? 'whitespace-nowrap font-medium text-critical-ink' : 'whitespace-nowrap text-ink-2'}>{q.requiredBy ? date(q.requiredBy) : '—'}</Td>
                   <Td>{q.status === 'open' ? (q.overdue ? <StatusPill status="critical">Overdue</StatusPill> : <Badge tone="brand" dot>Open · {q.daysOpen} d</Badge>) : q.status === 'answered' ? <Badge tone="warning" dot>Answered</Badge> : <StatusPill status="good">Closed</StatusPill>}</Td>
                   <Td className="text-xs text-ink-2">{[q.costImpact && 'Cost', q.timeImpactDays > 0 && `${q.timeImpactDays} days`].filter(Boolean).join(' · ') || '—'}</Td>
+                  <Td><span onClick={(e) => e.stopPropagation()}><VariationLink variation={q.variation} canRaise={raiser && (q.costImpact || q.timeImpactDays > 0)} onRaise={() => raise(q)} /></span></Td>
                 </Tr>
               ))}
             </tbody>
@@ -64,7 +71,8 @@ export function Queries({ me, projects }: { me: Me; projects: Project[] }) {
         )}
       </Card>
       <RaiseDialog kind={raising} projects={projects} onClose={() => setRaising(null)} onDone={() => { setRaising(null); void load(); }} />
-      <QueryDialog query={open} me={me} onClose={() => setOpen(null)} onChanged={(q) => { setOpen(q); void load(); }} />
+      <QueryDialog query={open} me={me} onClose={() => setOpen(null)} onChanged={(q) => { setOpen(q); void load(); }} onRaise={raiser ? (q) => { setOpen(null); raise(q); } : undefined} />
+      <RaiseVariationDialog source={toVariation} onClose={() => setToVariation(null)} onDone={(ref) => { setNotice(`${toVariation?.ref} raised as variation ${ref}. Price and submit it under the project’s controls.`); setToVariation(null); void load(); }} />
     </div>
   );
 }
@@ -93,7 +101,7 @@ function RaiseDialog({ kind, projects, onClose, onDone }: { kind: 'rfi' | 'si' |
   );
 }
 
-function QueryDialog({ query: q, me, onClose, onChanged }: { query: FieldQuery | null; me: Me; onClose: () => void; onChanged: (q: FieldQuery) => void }) {
+function QueryDialog({ query: q, me, onClose, onChanged, onRaise }: { query: FieldQuery | null; me: Me; onClose: () => void; onChanged: (q: FieldQuery) => void; onRaise?: (q: FieldQuery) => void }) {
   const [a, setA] = useState({ response: '', respondedOn: today(), costImpact: false, timeImpactDays: '0' });
   const action = useAction();
   useEffect(() => { if (q) setA({ response: q.response ?? '', respondedOn: q.respondedOn ?? today(), costImpact: q.costImpact, timeImpactDays: String(q.timeImpactDays) }); action.setError(null); }, [q?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,7 +120,11 @@ function QueryDialog({ query: q, me, onClose, onChanged }: { query: FieldQuery |
               <Field label="Time impact (days)"><Input inputMode="numeric" value={a.timeImpactDays} disabled={!canWork} onChange={(e) => setA({ ...a, timeImpactDays: e.target.value })} pattern="\d{1,4}" /></Field>
               <label className="flex items-end gap-2 pb-2"><input type="checkbox" checked={a.costImpact} disabled={!canWork} onChange={(e) => setA({ ...a, costImpact: e.target.checked })} /> Changes the cost</label>
             </div>
-            {(a.costImpact || Number(a.timeImpactDays) > 0) && <p className="text-xs text-warning-ink">This changes cost or time: notify it as a variation on the project before the contractual time bar runs out.</p>}
+            {q.variation ? (
+              <p className="text-xs text-ink-2">Raised as variation <span className="font-medium">{q.variation.ref}</span> ({q.variation.status}).</p>
+            ) : (q.costImpact || q.timeImpactDays > 0) ? (
+              <div className="flex items-center justify-between gap-3"><p className="text-xs text-warning-ink">This changes cost or time: notify it as a variation before the contractual time bar runs out.</p>{onRaise && <Button size="sm" variant="secondary" onClick={() => onRaise(q)}>Raise variation</Button>}</div>
+            ) : (a.costImpact || Number(a.timeImpactDays) > 0) && <p className="text-xs text-warning-ink">This changes cost or time: record the response, then raise it as a variation.</p>}
             {canWork && (
               <div className="flex justify-end gap-2">
                 {q.status === 'answered' && MANAGERS.includes(me.user.role) && <Button variant="secondary" icon={CheckCircle2} onClick={() => void action.run(async () => onChanged(await api.field.close(q.id)))}>Close</Button>}

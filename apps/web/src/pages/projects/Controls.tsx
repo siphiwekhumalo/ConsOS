@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AmountInput, FormDialog } from '../../components/forms';
+import { RaiseVariationDialog, type VariationSource } from '../../components/RaiseVariation';
 import { Banknote, FileSignature, Landmark, ListTree, Pencil, Plus, Receipt, Scale, Trash2, TrendingUp, Undo2, Wallet } from 'lucide-react';
 import {
   api,
@@ -434,6 +435,7 @@ function Variations({ data, canEdit, canApprove, run }: { data: ProjectControls;
   const blank = { ref: '', title: '', description: '', instructionRef: '', notifiedOn: today(), timeBarDays: '', valueClaimed: '', costEstimate: '', costCodeId: '', timeImpactDays: '' };
   const [form, setForm] = useState(blank);
   const [decision, setDecision] = useState({ valueApproved: '', note: '' });
+  const [toVariation, setToVariation] = useState<VariationSource | null>(null);
   const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   const move = async (v: VariationView, to: 'submitted' | 'draft') => {
@@ -455,6 +457,22 @@ function Variations({ data, canEdit, canApprove, run }: { data: ProjectControls;
         />
       </div>
       {error && <div className="px-5 pb-4"><Alert>{error}</Alert></div>}
+      {data.unclaimed.length > 0 && (
+        <div className="px-5 pb-4">
+          <Alert tone="warning" title={`${data.unclaimed.length} RFI${data.unclaimed.length === 1 ? '' : 's'} or instruction${data.unclaimed.length === 1 ? '' : 's'} with a cost or time impact and no variation`}>
+            <ul className="mt-1 space-y-1">
+              {data.unclaimed.map((u) => (
+                <li key={u.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs">{u.ref}</span>
+                  <span>{u.subject}</span>
+                  <span className="text-xs opacity-80">{[u.costImpact && 'cost', u.timeImpactDays > 0 && `${u.timeImpactDays} days`].filter(Boolean).join(' · ')} · {u.respondedOn ? `answered ${date(u.respondedOn)}` : `raised ${date(u.raisedOn)}`}</span>
+                  {canEdit && <Button size="sm" variant="secondary" onClick={() => setToVariation({ kind: u.kind, id: u.id, ref: u.ref, subject: u.subject, projectId: pid })}>Raise variation</Button>}
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        </div>
+      )}
       {data.variations.length === 0 ? (
         <EmptyState icon={FileSignature} title="No variations yet">Record instructions as soon as they are received, so the notice period is never missed.</EmptyState>
       ) : (
@@ -467,9 +485,9 @@ function Variations({ data, canEdit, canApprove, run }: { data: ProjectControls;
               <Tr key={v.id}>
                 <Td mono>{v.ref}</Td>
                 <Td>
-                  <div className="font-medium">{v.title}</div>
+                  <div className="font-medium">{v.title}{v.source && <Badge className="ml-2" tone="neutral">from {v.source.ref}</Badge>}</div>
                   <div className="text-xs text-ink-3">
-                    Notified {date(v.notifiedOn)}{v.instructionRef ? ` · ${v.instructionRef}` : ''}{v.decisionNote ? ` · ${v.decisionNote}` : ''}
+                    Notified {date(v.notifiedOn)}{v.instructionRef && !(v.source && v.instructionRef.startsWith(v.source.ref)) ? ` · ${v.instructionRef}` : ''}{v.decisionNote ? ` · ${v.decisionNote}` : ''}
                   </div>
                 </Td>
                 <Td>
@@ -504,6 +522,7 @@ function Variations({ data, canEdit, canApprove, run }: { data: ProjectControls;
         </Table>
       )}
 
+      <RaiseVariationDialog source={toVariation} onClose={() => setToVariation(null)} onDone={() => { setToVariation(null); void run(() => api.controls(pid)); }} />
       <FormDialog
         open={creating}
         onClose={() => setCreating(false)}

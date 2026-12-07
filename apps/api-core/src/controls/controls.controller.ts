@@ -13,7 +13,7 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole, type Valuation, type Variation } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
@@ -23,12 +23,17 @@ import type { Principal } from '../auth/auth.types';
 import { cvr, money, timeBarDaysLeft, valuationFigures } from './calc';
 import { commitmentsByCostCode } from '../procurement/commitments';
 import { Decimal } from '@constructos/dsl-parser';
+import { nextVariationRef, variationFromSource } from './variation-source';
+import { riskRef } from '../pm/calc';
 
 const P = schema.projects;
 const CC = schema.costCodes;
 const CE = schema.costEntries;
 const V = schema.variations;
 const VAL = schema.valuations;
+const FQ = schema.fieldQueries;
+const RK = schema.pmRisks;
+const queryRef = (kind: string, no: number) => `${kind === 'rfi' ? 'RFI' : 'SI'}-${String(no).padStart(3, '0')}`;
 
 const amount = z.string().regex(/^\d{1,16}(\.\d{1,2})?$/, 'amount as a decimal string, e.g. "1250.00"');
 const signedAmount = z.string().regex(/^-?\d{1,16}(\.\d{1,2})?$/, 'amount as a decimal string, e.g. "-1250.00"');
@@ -64,6 +69,16 @@ const VariationBody = z.object({
   timeImpactDays: z.number().int().min(-3650).max(3650).optional(),
 });
 const VariationPatch = VariationBody.omit({ ref: true }).partial();
+/** One click: everything is filled from the source; the money can be added now or later. */
+const FromSource = z.object({
+  kind: z.enum(['rfi', 'si', 'issue']),
+  sourceId: z.string().uuid(),
+  ref: z.string().trim().min(1).max(30).optional(),
+  valueClaimed: signedAmount.optional(),
+  costEstimate: signedAmount.optional(),
+  costCodeId: z.string().uuid().nullable().optional(),
+  timeBarDays: z.number().int().min(1).max(365).nullable().optional(),
+});
 const VariationTransition = z.object({
   to: z.enum(['draft', 'submitted', 'approved', 'rejected']),
   valueApproved: signedAmount.optional(),
@@ -302,6 +317,47 @@ export class ControlsController {
     }, 'That variation reference already exists on this project');
   }
 
+  /** Raise a draft variation from an RFI, a site instruction or a PM issue, and link it back. */
+  @Post('projects/:projectId/variations/from-source')
+  @Permission('controls.edit')
+  async variationFromSource(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(new ZodBodyPipe(FromSource)) body: z.infer<typeof FromSource>) {
+    this.requireRole(p, EDITORS);
+    let created: { id: string; ref: string } | null = null;
+    const controls = await this.mutate(p, projectId, async (tx) => {
+      let fields: ReturnType<typeof variationFromSource>;
+      let sourceRef: string;
+      let linked: string | null;
+      if (body.kind === 'issue') {
+        const [r] = await tx.select().from(RK).where(and(eq(RK.id, body.sourceId), eq(RK.projectId, projectId)));
+        if (!r) throw new NotFoundException('Issue not found on this project');
+        if (r.kind !== 'issue') throw new BadRequestException('Only an issue can become a variation; a risk has not happened yet');
+        sourceRef = riskRef(r.riskNo);
+        linked = r.variationId;
+        fields = variationFromSource({ kind: 'issue', ref: sourceRef, title: r.title, description: r.description, mitigation: r.mitigation, raisedOn: r.createdAt.toISOString().slice(0, 10) });
+      } else {
+        const [q] = await tx.select().from(FQ).where(and(eq(FQ.id, body.sourceId), eq(FQ.projectId, projectId), eq(FQ.kind, body.kind)));
+        if (!q) throw new NotFoundException(`That ${body.kind === 'rfi' ? 'RFI' : 'site instruction'} is not on this project`);
+        sourceRef = queryRef(q.kind, q.queryNo);
+        linked = q.variationId;
+        fields = variationFromSource({ kind: q.kind as 'rfi' | 'si', ref: sourceRef, subject: q.subject, detail: q.detail, party: q.party, raisedOn: q.raisedOn, response: q.response, respondedOn: q.respondedOn, timeImpactDays: q.timeImpactDays });
+      }
+      if (linked) {
+        const [v] = await tx.select({ ref: V.ref }).from(V).where(eq(V.id, linked));
+        throw new ConflictException(`${sourceRef} is already variation ${v?.ref ?? ''}`.trim());
+      }
+      const ref = body.ref ?? nextVariationRef((await tx.select({ ref: V.ref }).from(V).where(eq(V.projectId, projectId))).map((r) => r.ref));
+      const [v] = await tx
+        .insert(V)
+        .values({ ...fields, ref, valueClaimed: body.valueClaimed, costEstimate: body.costEstimate, costCodeId: body.costCodeId ?? null, timeBarDays: body.timeBarDays ?? null, projectId, tenantId: p.tenantId, createdBy: p.userId })
+        .returning();
+      if (body.kind === 'issue') await tx.update(RK).set({ variationId: v!.id }).where(eq(RK.id, body.sourceId));
+      else await tx.update(FQ).set({ variationId: v!.id }).where(eq(FQ.id, body.sourceId));
+      created = { id: v!.id, ref };
+      await this.audit(tx, p, 'variation.created', 'variation', v!.id, { projectId, ref, from: sourceRef, valueClaimed: body.valueClaimed ?? '0.00' });
+    }, 'That variation reference already exists on this project');
+    return { ...controls, created };
+  }
+
   @Patch('projects/:projectId/variations/:id')
   @Permission('controls.edit')
   updateVariation(
@@ -536,6 +592,19 @@ export class ControlsController {
       tx.select().from(VAL).where(eq(VAL.projectId, projectId)).orderBy(desc(VAL.valuationNo)),
     ]);
     const report = cvr(proj, codes, entries, vars, vals, await commitmentsByCostCode(tx, projectId));
+    // Where each variation came from, and RFIs or instructions with a cost or time impact not yet claimed.
+    const [fromQueries, fromIssues, unclaimed] = await Promise.all([
+      tx.select({ variationId: FQ.variationId, id: FQ.id, kind: FQ.kind, no: FQ.queryNo, subject: FQ.subject }).from(FQ).where(and(eq(FQ.projectId, projectId), isNotNull(FQ.variationId))),
+      tx.select({ variationId: RK.variationId, id: RK.id, no: RK.riskNo, subject: RK.title }).from(RK).where(and(eq(RK.projectId, projectId), isNotNull(RK.variationId))),
+      tx
+        .select({ id: FQ.id, kind: FQ.kind, no: FQ.queryNo, subject: FQ.subject, raisedOn: FQ.raisedOn, respondedOn: FQ.respondedOn, costImpact: FQ.costImpact, timeImpactDays: FQ.timeImpactDays })
+        .from(FQ)
+        .where(and(eq(FQ.projectId, projectId), isNull(FQ.variationId), or(eq(FQ.costImpact, true), gt(FQ.timeImpactDays, 0))))
+        .orderBy(asc(FQ.raisedOn)),
+    ]);
+    const sourceOf = new Map<string, { kind: 'rfi' | 'si' | 'issue'; id: string; ref: string; subject: string }>();
+    for (const q of fromQueries) sourceOf.set(q.variationId!, { kind: q.kind as 'rfi' | 'si', id: q.id, ref: queryRef(q.kind, q.no), subject: q.subject });
+    for (const r of fromIssues) sourceOf.set(r.variationId!, { kind: 'issue', id: r.id, ref: riskRef(r.no), subject: r.subject });
     const reversed = new Set(entries.filter((e) => e.reversesId).map((e) => e.reversesId));
     const codeOf = new Map(codes.map((c) => [c.id, c.code]));
     return {
@@ -565,7 +634,8 @@ export class ControlsController {
         reversed: reversed.has(e.id),
         createdAt: e.createdAt,
       })),
-      variations: vars.map((v) => ({ ...v, timeBarDaysLeft: timeBarDaysLeft(v) })),
+      variations: vars.map((v) => ({ ...v, timeBarDaysLeft: timeBarDaysLeft(v), source: sourceOf.get(v.id) ?? null })),
+      unclaimed: unclaimed.map(({ no, ...q }) => ({ ...q, kind: q.kind as 'rfi' | 'si', ref: queryRef(q.kind, no) })),
       valuations: vals,
     };
   }
