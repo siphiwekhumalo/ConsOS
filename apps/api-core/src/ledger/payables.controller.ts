@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { invoiceTotals, money, supplierInvoicePosting, vatFor } from './calc';
@@ -82,7 +82,6 @@ const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:
 
 @Controller('finance')
 @RequiresModule('mod_finance')
-@Roles(...CAPTURE)
 export class PayablesController {
   constructor(
     private readonly db: DatabaseService,
@@ -92,11 +91,13 @@ export class PayablesController {
   // ================================================================ suppliers
 
   @Get('suppliers')
+  @Permission('payables.view')
   suppliers(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => tx.select().from(S).orderBy(asc(S.name)));
   }
 
   @Post('suppliers')
+  @Permission('payables.edit')
   async addSupplier(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(SupplierBody)) body: z.infer<typeof SupplierBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -110,6 +111,7 @@ export class PayablesController {
   }
 
   @Patch('suppliers/:id')
+  @Permission('payables.edit')
   async updateSupplier(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(SupplierBody.partial())) body: Partial<z.infer<typeof SupplierBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -126,6 +128,7 @@ export class PayablesController {
   // ================================================================ invoices
 
   @Get('supplier-invoices')
+  @Permission('payables.view')
   list(@CurrentUser() p: Principal, @Query('status') status?: string) {
     const statuses = schema.supplierInvoiceStatus.enumValues as readonly string[];
     if (status && !statuses.includes(status)) throw new BadRequestException('Unknown status');
@@ -142,11 +145,13 @@ export class PayablesController {
   }
 
   @Get('supplier-invoices/:id')
+  @Permission('payables.view')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
 
   @Post('supplier-invoices')
+  @Permission('payables.edit')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(InvoiceBody)) body: z.infer<typeof InvoiceBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -184,6 +189,7 @@ export class PayablesController {
   }
 
   @Patch('supplier-invoices/:id')
+  @Permission('payables.edit')
   async update(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(InvoicePatch)) body: z.infer<typeof InvoicePatch>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -210,6 +216,7 @@ export class PayablesController {
   }
 
   @Delete('supplier-invoices/:id')
+  @Permission('payables.edit')
   async remove(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -229,6 +236,7 @@ export class PayablesController {
    */
   @Post('supplier-invoices/:id/approve')
   @HttpCode(200)
+  @Permission('payables.approve')
   async approve(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Approve)) body: z.infer<typeof Approve>) {
     this.requireRole(p, APPROVE);
     try {
@@ -317,6 +325,7 @@ export class PayablesController {
   /** Void an approved, unpaid invoice: reverses its journal and its project costs. */
   @Post('supplier-invoices/:id/void')
   @HttpCode(200)
+  @Permission('payables.approve')
   async void(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Void)) body: z.infer<typeof Void>) {
     this.requireRole(p, APPROVE);
     try {

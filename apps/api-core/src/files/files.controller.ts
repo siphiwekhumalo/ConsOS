@@ -15,7 +15,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, Roles } from '../auth/decorators';
+import { CurrentUser, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { StorageService } from './storage.service';
@@ -61,7 +61,7 @@ export class FilesController {
    * The object key is server-generated ({tenant}/{file}); clients never choose keys.
    */
   @Post('uploads')
-  @Roles('owner', 'admin', 'project_manager', 'site_foreman', 'finance')
+  @Permission('files.upload')
   async createUpload(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(CreateUpload)) body: CreateUpload) {
     const fileId = randomUUID();
     const objectKey = `${p.tenantId}/${fileId}`;
@@ -97,6 +97,7 @@ export class FilesController {
 
   /** Step 2: confirm the upload landed; verifies the object exists with the declared size. */
   @Post(':id/complete')
+  @Permission('files.view')
   async complete(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     const file = await this.find(p, id);
     if (file.status !== 'pending') throw new ConflictException(`File is already ${file.status}`);
@@ -125,6 +126,7 @@ export class FilesController {
   }
 
   @Get()
+  @Permission('files.view')
   list(@CurrentUser() p: Principal, @Query(new ZodBodyPipe(ListQuery)) q: ListQuery) {
     const f = schema.files;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -139,6 +141,7 @@ export class FilesController {
 
   /** Short-lived presigned GET. Contract and tax documents are access-logged. */
   @Get(':id/download')
+  @Permission('files.view')
   async download(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     const file = await this.find(p, id);
     if (file.status !== 'uploaded') throw new NotFoundException();

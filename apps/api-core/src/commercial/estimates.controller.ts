@@ -18,7 +18,7 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type EstimateStage, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { analyse, parseAmount } from './variance';
@@ -84,6 +84,7 @@ export class EstimatesController {
 
   /** Pipeline board: every estimate with its live totals and flag count. */
   @Get()
+  @Permission('estimates.view')
   list(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx.select().from(E).orderBy(desc(E.updatedAt)).limit(500);
@@ -96,6 +97,7 @@ export class EstimatesController {
   }
 
   @Get(':id')
+  @Permission('estimates.view')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
@@ -103,6 +105,7 @@ export class EstimatesController {
   // ------------------------------------------------------------------ intake
 
   @Post()
+  @Permission('estimates.edit')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(CreateEstimate)) body: z.infer<typeof CreateEstimate>) {
     this.requireRole(p, EDITORS);
     try {
@@ -131,6 +134,7 @@ export class EstimatesController {
   // ------------------------------------------------------------------ lines
 
   @Post(':id/lines')
+  @Permission('estimates.edit')
   addLine(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(LineBody)) body: z.infer<typeof LineBody>) {
     this.requireRole(p, EDITORS);
     return this.mutateLines(p, id, async (tx) => {
@@ -139,6 +143,7 @@ export class EstimatesController {
   }
 
   @Patch(':id/lines/:lineId')
+  @Permission('estimates.edit')
   updateLine(
     @CurrentUser() p: Principal,
     @Param('id', ParseUUIDPipe) id: string,
@@ -153,6 +158,7 @@ export class EstimatesController {
   }
 
   @Delete(':id/lines/:lineId')
+  @Permission('estimates.edit')
   removeLine(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Param('lineId', ParseUUIDPipe) lineId: string) {
     this.requireRole(p, EDITORS);
     return this.mutateLines(p, id, async (tx) => {
@@ -163,6 +169,7 @@ export class EstimatesController {
   /** Standardise a client JCE: copy lines from an AI BOQ extraction as the client's figures. */
   @Post(':id/import-ai')
   @HttpCode(200)
+  @Permission('estimates.edit')
   importAi(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(ImportAi)) body: z.infer<typeof ImportAi>) {
     this.requireRole(p, EDITORS);
     return this.mutateLines(p, id, async (tx) => {
@@ -202,6 +209,7 @@ export class EstimatesController {
 
   @Post(':id/transition')
   @HttpCode(200)
+  @Permission('estimates.view')
   async transition(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Transition)) body: Transition) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

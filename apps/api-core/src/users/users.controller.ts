@@ -16,7 +16,7 @@ import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, createInvite, inviteUrl, revokeOpenInvites, schema, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, Roles } from '../auth/decorators';
+import { CurrentUser, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import { APP_CONFIG, type AppConfig } from '../config';
 import type { Principal } from '../auth/auth.types';
@@ -39,7 +39,6 @@ const U = schema.users;
  * out; there is always at least one active owner.
  */
 @Controller('users')
-@Roles('owner', 'admin')
 export class UsersController {
   constructor(
     private readonly db: DatabaseService,
@@ -47,6 +46,7 @@ export class UsersController {
   ) {}
 
   @Get()
+  @Permission('users.manage')
   list(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
@@ -72,6 +72,7 @@ export class UsersController {
   }
 
   @Post('invite')
+  @Permission('users.manage')
   async invite(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Invite)) body: z.infer<typeof Invite>) {
     if (body.role === 'owner' && p.role !== 'owner') throw new ForbiddenException('Only an owner can invite another owner');
     try {
@@ -100,6 +101,7 @@ export class UsersController {
 
   /** New one-time link: an invite if they never set a password, otherwise a password reset. */
   @Post(':id/link')
+  @Permission('users.manage')
   link(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const target = await this.target(tx, p, id);
@@ -119,6 +121,7 @@ export class UsersController {
   }
 
   @Patch(':id')
+  @Permission('users.manage')
   update(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Update)) body: z.infer<typeof Update>) {
     if (id === p.userId) throw new ForbiddenException('You cannot change your own role or deactivate yourself');
     if (body.role === 'owner' && p.role !== 'owner') throw new ForbiddenException('Only an owner can make someone an owner');

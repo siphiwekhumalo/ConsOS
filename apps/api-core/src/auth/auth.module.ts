@@ -11,6 +11,7 @@ import { InvitesController } from './invites.controller';
 import { AuthService } from './auth.service';
 import { EntitlementsService } from './entitlements.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { PermissionsService } from './permissions.service';
 
 @Module({
   imports: [
@@ -35,10 +36,11 @@ import { JwtAuthGuard } from './jwt-auth.guard';
   providers: [
     AuthService,
     EntitlementsService,
+    PermissionsService,
     // Order matters: authenticate first, then authorise.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: AccessGuard },
   ],
-  exports: [EntitlementsService],
+  exports: [EntitlementsService, PermissionsService],
 })
 export class AuthModule {}

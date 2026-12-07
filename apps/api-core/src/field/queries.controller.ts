@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -35,7 +35,6 @@ const Answer = z.object({ response: z.string().trim().min(1).max(10000), respond
  */
 @Controller('field/queries')
 @RequiresModule('mod_field')
-@Roles(...STAFF)
 export class FieldQueriesController {
   constructor(
     private readonly db: DatabaseService,
@@ -43,6 +42,7 @@ export class FieldQueriesController {
   ) {}
 
   @Get()
+  @Permission('field.view')
   list(@CurrentUser() p: Principal, @Query('projectId') projectId?: string, @Query('kind') kind?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
@@ -56,7 +56,7 @@ export class FieldQueriesController {
   }
 
   @Post()
-  @Roles(...WORKERS)
+  @Permission('field.edit')
   async raise(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Raise)) body: z.infer<typeof Raise>) {
     if (body.raisedOn > today()) throw new BadRequestException('A query cannot be dated in the future');
     try {
@@ -72,7 +72,7 @@ export class FieldQueriesController {
   }
 
   @Patch(':id')
-  @Roles(...WORKERS)
+  @Permission('field.edit')
   async edit(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Edit)) body: z.infer<typeof Edit>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -87,7 +87,7 @@ export class FieldQueriesController {
 
   /** Record the engineer's or client's reply, and whether it changes cost or time. */
   @Post(':id/answer')
-  @Roles(...WORKERS)
+  @Permission('field.edit')
   async answer(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Answer)) body: z.infer<typeof Answer>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -103,7 +103,7 @@ export class FieldQueriesController {
   }
 
   @Post(':id/close')
-  @Roles('owner', 'admin', 'project_manager')
+  @Permission('field.close')
   async close(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

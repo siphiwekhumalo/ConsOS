@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -68,7 +68,6 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 @Controller('procurement')
 @RequiresModule('mod_procurement')
-@Roles(...REQUESTERS)
 export class OrdersController {
   constructor(
     private readonly db: DatabaseService,
@@ -79,12 +78,13 @@ export class OrdersController {
   // ================================================================ settings
 
   @Get('settings')
+  @Permission('procurement.view')
   settings(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadSettings(tx));
   }
 
   @Patch('settings')
-  @Roles('owner', 'admin')
+  @Permission('procurement.settings')
   updateSettings(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Settings)) body: z.infer<typeof Settings>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const before = await this.loadSettings(tx);
@@ -98,12 +98,13 @@ export class OrdersController {
   // Procurement users (site foremen, PMs) need these without access to the books.
 
   @Get('suppliers')
+  @Permission('procurement.view')
   suppliers(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => tx.select().from(S).orderBy(asc(S.name)));
   }
 
   @Post('suppliers')
-  @Roles(...BUYERS)
+  @Permission('procurement.suppliers')
   async addSupplier(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(SupplierBody)) body: z.infer<typeof SupplierBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -117,7 +118,7 @@ export class OrdersController {
   }
 
   @Patch('suppliers/:id')
-  @Roles(...BUYERS)
+  @Permission('procurement.suppliers')
   async updateSupplier(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(SupplierBody.partial())) body: Partial<z.infer<typeof SupplierBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -133,6 +134,7 @@ export class OrdersController {
 
   /** Cost codes to charge order lines to (codes and descriptions only, no financials). */
   @Get('projects/:projectId/cost-codes')
+  @Permission('procurement.view')
   costCodes(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
     const CC = schema.costCodes;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -142,6 +144,7 @@ export class OrdersController {
 
   /** Expense and asset accounts for overhead order lines (no balances). */
   @Get('accounts')
+  @Permission('procurement.view')
   accounts(@CurrentUser() p: Principal) {
     const A = schema.accounts;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -156,6 +159,7 @@ export class OrdersController {
   // ================================================================ orders
 
   @Get('purchase-orders')
+  @Permission('procurement.view')
   list(@CurrentUser() p: Principal, @Query('status') status?: string, @Query('projectId') projectId?: string) {
     const statuses = schema.poStatus.enumValues as readonly string[];
     if (status && !statuses.includes(status)) throw new BadRequestException('Unknown status');
@@ -178,11 +182,13 @@ export class OrdersController {
   }
 
   @Get('purchase-orders/:id')
+  @Permission('procurement.view')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
 
   @Post('purchase-orders')
+  @Permission('procurement.order')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(OrderBody)) body: z.infer<typeof OrderBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -195,6 +201,7 @@ export class OrdersController {
   }
 
   @Patch('purchase-orders/:id')
+  @Permission('procurement.order')
   async update(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(OrderBody.partial())) body: Partial<z.infer<typeof OrderBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -218,6 +225,7 @@ export class OrdersController {
   }
 
   @Delete('purchase-orders/:id')
+  @Permission('procurement.order')
   async remove(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -234,6 +242,7 @@ export class OrdersController {
   /** draft → submitted (requisition) → approved (within approval limits) → closed; or cancelled. */
   @Post('purchase-orders/:id/transition')
   @HttpCode(200)
+  @Permission('procurement.order')
   async transition(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Transition)) body: z.infer<typeof Transition>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -273,6 +282,7 @@ export class OrdersController {
   /** Record a delivery. The database refuses anything beyond what was ordered. */
   @Post('purchase-orders/:id/receive')
   @HttpCode(200)
+  @Permission('procurement.order')
   async receive(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Receive)) body: z.infer<typeof Receive>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -334,7 +344,7 @@ export class OrdersController {
    * invoice; approving it under Payables enforces the three-way match.
    */
   @Post('purchase-orders/:id/invoice')
-  @Roles(...BUYERS)
+  @Permission('procurement.suppliers')
   async invoice(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(InvoiceFromOrder)) body: z.infer<typeof InvoiceFromOrder>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -391,7 +401,7 @@ export class OrdersController {
 
   /** Procurement spend by supplier B-BBEE level (approved invoices, excl. VAT). */
   @Get('reports/bbbee')
-  @Roles(...BUYERS)
+  @Permission('procurement.suppliers')
   bbbee(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string) {
     const t = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : today();
     const f = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : `${Number(t.slice(0, 4)) - 1}${t.slice(4)}`;

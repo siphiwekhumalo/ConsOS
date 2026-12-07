@@ -4,7 +4,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 
@@ -29,6 +29,7 @@ export class DiaryController {
   constructor(private readonly db: DatabaseService) {}
 
   @Get()
+  @Permission('diary.view')
   list(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
     const d = schema.siteDiaryEntries;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -42,7 +43,7 @@ export class DiaryController {
   }
 
   @Post()
-  @Roles('owner', 'admin', 'project_manager', 'site_foreman')
+  @Permission('diary.write')
   async create(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,

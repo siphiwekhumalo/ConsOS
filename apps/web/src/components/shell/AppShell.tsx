@@ -8,6 +8,7 @@ import { useCrumb } from '../../lib/crumb';
 import { ALL_NAV, sectionPath, type NavGroup, type NavItem } from '../../modules';
 import { Avatar, cx } from '../ui';
 import { enter } from '../../lib/motion';
+import { WORK_MODES, useWorkMode, type WorkMode } from '../../lib/workMode';
 import { CommandPalette } from './CommandPalette';
 
 export function AppShell({ me, groups, onLogout, children }: { me: Me; groups: NavGroup[]; onLogout: () => void; children: ReactNode }) {
@@ -166,6 +167,10 @@ function ModuleCategory({ item, open, onToggle }: { item: NavItem; open: boolean
   const { pathname } = useLocation();
   const active = inItem(pathname, item);
   const listId = `nav-${item.path.replace(/\W/g, '')}`;
+  // Project Management: the mode picks which pages show; pages without modes show in every mode.
+  const [mode, setMode] = useWorkMode();
+  const hasModes = Boolean(item.sections?.some((s) => s.modes));
+  const sections = hasModes ? item.sections!.filter((s) => !s.modes || s.modes.includes(mode)) : item.sections!;
   return (
     <div>
       <button
@@ -195,7 +200,12 @@ function ModuleCategory({ item, open, onToggle }: { item: NavItem; open: boolean
       >
         <ul id={listId} className="min-h-0 space-y-0.5 overflow-hidden pl-3">
           <li aria-hidden className="h-0.5" />
-          {item.sections!.map((s) => (
+          {hasModes && (
+            <li className="pb-1">
+              <ModeSwitch mode={mode} onChange={setMode} />
+            </li>
+          )}
+          {sections.map((s) => (
             <li key={s.id}>
               <NavLink
                 to={sectionPath(item, s)}
@@ -215,6 +225,31 @@ function ModuleCategory({ item, open, onToggle }: { item: NavItem; open: boolean
           <li aria-hidden className="h-1.5" />
         </ul>
       </div>
+    </div>
+  );
+}
+
+/** The work mode as a row of coloured chips; the chosen mode's colour marks it. */
+function ModeSwitch({ mode, onChange }: { mode: WorkMode; onChange: (m: WorkMode) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Work mode" className="flex flex-wrap gap-1">
+      {WORK_MODES.map((m) => {
+        const on = m.id === mode;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={m.hint}
+            onClick={() => onChange(m.id)}
+            className={cx('h-6 rounded-md border px-1.5 text-[11px] font-medium transition-colors', on ? 'text-white' : 'border-line text-ink-2 hover:bg-surface-3')}
+            style={on ? { backgroundColor: m.accent, borderColor: m.accent } : undefined}
+          >
+            {m.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

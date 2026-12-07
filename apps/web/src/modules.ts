@@ -49,6 +49,7 @@ import {
   Gauge,
 } from 'lucide-react';
 import type { ModuleId, Role } from './api';
+import type { WorkMode } from './lib/workMode';
 
 /** One page or aspect of a module: `${item.path}/${id}`, or the module dashboard when id is ''. */
 export interface NavSection {
@@ -59,6 +60,10 @@ export interface NavSection {
   roles?: Role[];
   /** A page that lives elsewhere (Administration groups /audit and /settings/users). */
   path?: string;
+  /** Project Management: the modes this page belongs to (none = every mode). */
+  modes?: WorkMode[];
+  /** Shown only to people holding this permission (when /me lists permissions). */
+  permission?: string;
 }
 
 export interface NavItem {
@@ -106,18 +111,30 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Delivery',
     items: [
       {
-        path: '/pm', label: 'Project Management', icon: KanbanSquare, module: 'mod_commercial', moduleNo: 0, roles: [...COMMERCIAL, 'site_foreman'], live: true, description: 'Kanban board, schedule, milestones, risks, meetings and workload',
+        path: '/pm', label: 'Project Management', icon: KanbanSquare, module: 'mod_commercial', moduleNo: 0, roles: [...COMMERCIAL, 'site_foreman'], live: true, description: 'Projects and client work: scope, price, plan, execute and invoice',
         sections: [
           overview,
-          { id: 'board', label: 'Board', icon: KanbanSquare },
-          { id: 'tasks', label: 'Tasks', icon: ListTodo },
-          { id: 'schedule', label: 'Schedule', icon: GanttChart },
-          { id: 'milestones', label: 'Milestones', icon: Flag },
-          { id: 'risks', label: 'Risks & issues', icon: ShieldAlert },
-          { id: 'meetings', label: 'Meetings', icon: CalendarDays },
-          { id: 'workload', label: 'Workload', icon: Users },
-          { id: 'earned-value', label: 'Earned value', icon: Gauge, roles: COMMERCIAL },
-          { id: 'estimates', label: 'Estimates & baselines', icon: Calculator, roles: COMMERCIAL },
+          { id: 'board', label: 'Board', icon: KanbanSquare, modes: ['projects'] },
+          { id: 'tasks', label: 'Tasks', icon: ListTodo, modes: ['projects'] },
+          { id: 'schedule', label: 'Schedule', icon: GanttChart, modes: ['projects'] },
+          { id: 'milestones', label: 'Milestones', icon: Flag, modes: ['projects'] },
+          { id: 'risks', label: 'Risks & issues', icon: ShieldAlert, modes: ['projects'] },
+          { id: 'meetings', label: 'Meetings', icon: CalendarDays, modes: ['projects'] },
+          { id: 'workload', label: 'Workload', icon: Users, modes: ['projects'] },
+          { id: 'earned-value', label: 'Earned value', icon: Gauge, roles: COMMERCIAL, modes: ['projects'] },
+          { id: 'estimates', label: 'Estimates & baselines', icon: Calculator, roles: COMMERCIAL, modes: ['projects'] },
+          { id: 'jobs', label: 'Jobs', icon: ClipboardList, modes: ['scoping', 'planning', 'execution', 'invoicing'], permission: 'jobs.view' },
+          { id: 'approvals', label: 'My approvals', icon: ListChecks, modes: ['scoping', 'invoicing'], permission: 'jobs.view' },
+          { id: 'client-pos', label: 'Client POs', icon: FileInput, modes: ['scoping', 'planning', 'invoicing'], permission: 'pos.view' },
+          { id: 'workpack', label: 'Work pack & SA/SNA', icon: FileSearch, modes: ['planning'], permission: 'planning.view' },
+          { id: 'ppm', label: 'PPM board', icon: GanttChart, modes: ['planning', 'execution'], permission: 'planning.view' },
+          { id: 'crews', label: 'People & crews', icon: Users, modes: ['planning', 'execution'], permission: 'workforce.view' },
+          { id: 'planning-report', label: 'Planning report', icon: BarChart3, modes: ['planning'], permission: 'planning.view' },
+          { id: 'time-imports', label: 'Gate times & equipment', icon: Clock, modes: ['execution'], permission: 'actuals.view' },
+          { id: 'transmittals', label: 'Transmittals', icon: FileOutput, modes: ['invoicing'], permission: 'invoicing.view' },
+          { id: 'remittance', label: 'Remittances', icon: Wallet, modes: ['invoicing'], permission: 'invoicing.view' },
+          { id: 'work-reports', label: 'Work reports', icon: ChartNoAxesCombined, modes: ['scoping', 'planning', 'execution', 'invoicing'], permission: 'reports.view' },
+          { id: 'setup', label: 'Sites, rates & approvals', icon: Settings },
         ],
       },
     ],
@@ -232,14 +249,18 @@ export const NAV_GROUPS: NavGroup[] = [
 
 export const ALL_NAV = NAV_GROUPS.flatMap((g) => g.items);
 
-export function visibleGroups(active: ModuleId[], role: Role): NavGroup[] {
+/** May this person open the section? Roles, and the permission when /me lists permissions. */
+export const sectionAllowed = (s: NavSection, role: Role, permissions?: string[]) =>
+  (!s.roles || s.roles.includes(role)) && (!s.permission || !permissions || permissions.includes(s.permission));
+
+export function visibleGroups(active: ModuleId[], role: Role, permissions?: string[]): NavGroup[] {
   // Client accounts are outsiders: the Client Portal is all they see.
   const groups = role === 'client' ? NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.path === '/portal') })) : NAV_GROUPS;
   return groups.map((g) => ({
     ...g,
     items: g.items
       .filter((i) => (i.module === null || active.includes(i.module)) && (!i.roles || i.roles.includes(role)))
-      .map((i) => (i.sections ? { ...i, sections: i.sections.filter((s) => !s.roles || s.roles.includes(role)) } : i)),
+      .map((i) => (i.sections ? { ...i, sections: i.sections.filter((s) => sectionAllowed(s, role, permissions)) } : i)),
   })).filter((g) => g.items.length > 0);
 }
 

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-
 import { schema, type ModuleId, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { EntitlementsService } from '../auth/entitlements.service';
 import type { Principal } from '../auth/auth.types';
 import { timeBarDaysLeft } from '../controls/calc';
@@ -89,7 +89,7 @@ export class AnalyticsController {
   /** Month by month: portfolio cost vs certified value, the income statement, and project cost by category. */
   @Get('trends')
   @RequiresModule('mod_finance')
-  @Roles(...COMMERCIAL)
+  @Permission('analytics.view')
   trends(@CurrentUser() p: Principal, @Query('months') monthsParam?: string) {
     const months = monthKeys(today(), intParam(monthsParam, 12, 3, 36));
     const from = `${months[0]}-01`;
@@ -131,7 +131,7 @@ export class AnalyticsController {
   /** Weekly cash forecast: bank today, plus receipts due, less suppliers, payroll and open orders. */
   @Get('cashflow')
   @RequiresModule('mod_finance')
-  @Roles(...FINANCE)
+  @Permission('analytics.cashflow')
   cashflow(@CurrentUser() p: Principal, @Query('weeks') weeksParam?: string) {
     const weeks = intParam(weeksParam, 13, 4, 26);
     const t = today();
@@ -189,6 +189,7 @@ export class AnalyticsController {
 
   /** Exceptions across every module the caller can see, most severe first. */
   @Get('alerts')
+  @Permission('dashboard.view')
   async alerts(@CurrentUser() p: Principal) {
     const modules = await this.entitlements.activeModules(p.tenantId);
     const can = (m: ModuleId | null, roles: UserRole[]) => (m === null || modules.includes(m)) && roles.includes(p.role);

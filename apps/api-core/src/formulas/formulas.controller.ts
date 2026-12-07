@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { compile, FormulaError, SUPPORTED_FUNCTIONS } from '@constructos/dsl-parser';
-import { Roles } from '../auth/decorators';
+import { Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 
 const EvaluateBody = z.object({
@@ -15,10 +15,10 @@ type EvaluateBody = z.infer<typeof EvaluateBody>;
  * Pure computation: reads nothing, writes nothing.
  */
 @Controller('formulas')
-@Roles('owner', 'admin', 'finance', 'project_manager')
 export class FormulasController {
   @Post('evaluate')
   @HttpCode(200)
+  @Permission('formulas.use')
   evaluate(@Body(new ZodBodyPipe(EvaluateBody)) body: EvaluateBody) {
     try {
       const f = compile(body.formula);

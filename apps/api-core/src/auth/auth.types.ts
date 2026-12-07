@@ -17,4 +17,8 @@ export interface Principal {
   role: UserRole;
   /** Sign-in time (epoch seconds). */
   sessionStart?: number;
+  /** What this user may do, resolved from their role by the access guard on every request. */
+  permissions?: ReadonlySet<string>;
+  /** Their custom role, when they have one. */
+  customRoleId?: string | null;
 }

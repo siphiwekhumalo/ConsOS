@@ -1,0 +1,3943 @@
+[
+ {
+  "controller": "AnalyticsController",
+  "handler": "trends",
+  "method": "GET",
+  "path": "/analytics/trends",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "AnalyticsController",
+  "handler": "cashflow",
+  "method": "GET",
+  "path": "/analytics/cashflow",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "AnalyticsController",
+  "handler": "alerts",
+  "method": "GET",
+  "path": "/analytics/alerts",
+  "module": null,
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "AuditController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/audit/events",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "AuditController",
+  "handler": "verify",
+  "method": "GET",
+  "path": "/audit/verify",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": true
+ },
+ {
+  "controller": "AuthController",
+  "handler": "login",
+  "method": "POST",
+  "path": "/auth/login",
+  "module": null,
+  "public": true,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "AuthController",
+  "handler": "refresh",
+  "method": "POST",
+  "path": "/auth/refresh",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer",
+   "client"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InvitesController",
+  "handler": "lookup",
+  "method": "GET",
+  "path": "/auth/invite/:token",
+  "module": null,
+  "public": true,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "InvitesController",
+  "handler": "accept",
+  "method": "POST",
+  "path": "/auth/invite/accept",
+  "module": null,
+  "public": true,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/estimates",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/estimates/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/estimates",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "addLine",
+  "method": "POST",
+  "path": "/estimates/:id/lines",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "updateLine",
+  "method": "PATCH",
+  "path": "/estimates/:id/lines/:lineId",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "removeLine",
+  "method": "DELETE",
+  "path": "/estimates/:id/lines/:lineId",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "importAi",
+  "method": "POST",
+  "path": "/estimates/:id/import-ai",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "EstimatesController",
+  "handler": "transition",
+  "method": "POST",
+  "path": "/estimates/:id/transition",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/projects/:projectId/controls",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "portfolio",
+  "method": "GET",
+  "path": "/controls/portfolio",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "addCostCode",
+  "method": "POST",
+  "path": "/projects/:projectId/cost-codes",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "updateCostCode",
+  "method": "PATCH",
+  "path": "/projects/:projectId/cost-codes/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "removeCostCode",
+  "method": "DELETE",
+  "path": "/projects/:projectId/cost-codes/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "fromBaseline",
+  "method": "POST",
+  "path": "/projects/:projectId/cost-codes/from-baseline",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "addCost",
+  "method": "POST",
+  "path": "/projects/:projectId/costs",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "reverseCost",
+  "method": "POST",
+  "path": "/projects/:projectId/costs/:id/reverse",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "addVariation",
+  "method": "POST",
+  "path": "/projects/:projectId/variations",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "updateVariation",
+  "method": "PATCH",
+  "path": "/projects/:projectId/variations/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "transitionVariation",
+  "method": "POST",
+  "path": "/projects/:projectId/variations/:id/transition",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "addValuation",
+  "method": "POST",
+  "path": "/projects/:projectId/valuations",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "updateValuation",
+  "method": "PATCH",
+  "path": "/projects/:projectId/valuations/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ControlsController",
+  "handler": "transitionValuation",
+  "method": "POST",
+  "path": "/projects/:projectId/valuations/:id/transition",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "dashboard",
+  "method": "GET",
+  "path": "/crm/dashboard",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "accounts",
+  "method": "GET",
+  "path": "/crm/accounts",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "account",
+  "method": "GET",
+  "path": "/crm/accounts/:id",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "addAccount",
+  "method": "POST",
+  "path": "/crm/accounts",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "updateAccount",
+  "method": "PATCH",
+  "path": "/crm/accounts/:id",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "addContact",
+  "method": "POST",
+  "path": "/crm/accounts/:id/contacts",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "updateContact",
+  "method": "PATCH",
+  "path": "/crm/contacts/:contactId",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "removeContact",
+  "method": "DELETE",
+  "path": "/crm/contacts/:contactId",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "opportunities",
+  "method": "GET",
+  "path": "/crm/opportunities",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "opportunity",
+  "method": "GET",
+  "path": "/crm/opportunities/:id",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "addOpp",
+  "method": "POST",
+  "path": "/crm/opportunities",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "updateOpp",
+  "method": "PATCH",
+  "path": "/crm/opportunities/:id",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "transition",
+  "method": "POST",
+  "path": "/crm/opportunities/:id/transition",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "linkProject",
+  "method": "POST",
+  "path": "/crm/opportunities/:id/project",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "startEstimate",
+  "method": "POST",
+  "path": "/crm/opportunities/:id/estimate",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "activities",
+  "method": "GET",
+  "path": "/crm/activities",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "addActivity",
+  "method": "POST",
+  "path": "/crm/activities",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "CrmController",
+  "handler": "followUpDone",
+  "method": "POST",
+  "path": "/crm/activities/:id/done",
+  "module": "mod_crm",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "DiaryController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/projects/:projectId/diary",
+  "module": "mod_field",
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "DiaryController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/projects/:projectId/diary",
+  "module": "mod_field",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "settings",
+  "method": "GET",
+  "path": "/estimating/settings",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "updateSettings",
+  "method": "PATCH",
+  "path": "/estimating/settings",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "rates",
+  "method": "GET",
+  "path": "/estimating/rates",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "addRate",
+  "method": "POST",
+  "path": "/estimating/rates",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "updateRate",
+  "method": "PATCH",
+  "path": "/estimating/rates/:id",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "deleteRate",
+  "method": "DELETE",
+  "path": "/estimating/rates/:id",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "takeoffs",
+  "method": "GET",
+  "path": "/estimating/takeoffs",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "takeoff",
+  "method": "GET",
+  "path": "/estimating/takeoffs/:id",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "addTakeoff",
+  "method": "POST",
+  "path": "/estimating/takeoffs",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "addLine",
+  "method": "POST",
+  "path": "/estimating/takeoffs/:id/lines",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "removeLine",
+  "method": "DELETE",
+  "path": "/estimating/takeoffs/:id/lines/:lineId",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "EstimatingController",
+  "handler": "price",
+  "method": "POST",
+  "path": "/estimating/takeoffs/:id/price",
+  "module": "mod_estimating",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "FieldQueriesController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/field/queries",
+  "module": "mod_field",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "FieldQueriesController",
+  "handler": "raise",
+  "method": "POST",
+  "path": "/field/queries",
+  "module": "mod_field",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "FieldQueriesController",
+  "handler": "edit",
+  "method": "PATCH",
+  "path": "/field/queries/:id",
+  "module": "mod_field",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "FieldQueriesController",
+  "handler": "answer",
+  "method": "POST",
+  "path": "/field/queries/:id/answer",
+  "module": "mod_field",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "FieldQueriesController",
+  "handler": "close",
+  "method": "POST",
+  "path": "/field/queries/:id/close",
+  "module": "mod_field",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "FilesController",
+  "handler": "createUpload",
+  "method": "POST",
+  "path": "/files/uploads",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "FilesController",
+  "handler": "complete",
+  "method": "POST",
+  "path": "/files/:id/complete",
+  "module": null,
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "FilesController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/files",
+  "module": null,
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "FilesController",
+  "handler": "download",
+  "method": "GET",
+  "path": "/files/:id/download",
+  "module": null,
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "FormulasController",
+  "handler": "evaluate",
+  "method": "POST",
+  "path": "/formulas/evaluate",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HealthController",
+  "handler": "check",
+  "method": "GET",
+  "path": "/health",
+  "module": null,
+  "public": true,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "items",
+  "method": "GET",
+  "path": "/inventory/items",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "addItem",
+  "method": "POST",
+  "path": "/inventory/items",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "updateItem",
+  "method": "PATCH",
+  "path": "/inventory/items/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "stores",
+  "method": "GET",
+  "path": "/inventory/stores",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "addStore",
+  "method": "POST",
+  "path": "/inventory/stores",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "closeStore",
+  "method": "POST",
+  "path": "/inventory/stores/:id/close",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "balances",
+  "method": "GET",
+  "path": "/inventory/balances",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "movements",
+  "method": "GET",
+  "path": "/inventory/movements",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "issue",
+  "method": "POST",
+  "path": "/inventory/issues",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "returnStock",
+  "method": "POST",
+  "path": "/inventory/returns",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "transfer",
+  "method": "POST",
+  "path": "/inventory/transfers",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "opening",
+  "method": "POST",
+  "path": "/inventory/opening",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "count",
+  "method": "POST",
+  "path": "/inventory/counts",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "reorder",
+  "method": "GET",
+  "path": "/inventory/reports/reorder",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "InventoryController",
+  "handler": "valuation",
+  "method": "GET",
+  "path": "/inventory/reports/valuation",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "BankingController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/finance/bank/:accountId",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "BankingController",
+  "handler": "import",
+  "method": "POST",
+  "path": "/finance/bank/:accountId/import",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "BankingController",
+  "handler": "autoMatch",
+  "method": "POST",
+  "path": "/finance/bank/:accountId/auto-match",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "BankingController",
+  "handler": "match",
+  "method": "POST",
+  "path": "/finance/bank/lines/:id/match",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "BankingController",
+  "handler": "unmatch",
+  "method": "POST",
+  "path": "/finance/bank/lines/:id/unmatch",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "BankingController",
+  "handler": "post",
+  "method": "POST",
+  "path": "/finance/bank/lines/:id/post",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "settings",
+  "method": "GET",
+  "path": "/finance/settings",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "setup",
+  "method": "POST",
+  "path": "/finance/setup",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "updateSettings",
+  "method": "PATCH",
+  "path": "/finance/settings",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "accounts",
+  "method": "GET",
+  "path": "/finance/accounts",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "addAccount",
+  "method": "POST",
+  "path": "/finance/accounts",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "updateAccount",
+  "method": "PATCH",
+  "path": "/finance/accounts/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "accountLedger",
+  "method": "GET",
+  "path": "/finance/accounts/:id/ledger",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "journals",
+  "method": "GET",
+  "path": "/finance/journals",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "addJournal",
+  "method": "POST",
+  "path": "/finance/journals",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "reverse",
+  "method": "POST",
+  "path": "/finance/journals/:id/reverse",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "trialBalance",
+  "method": "GET",
+  "path": "/finance/reports/trial-balance",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "incomeStatement",
+  "method": "GET",
+  "path": "/finance/reports/income-statement",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "balanceSheet",
+  "method": "GET",
+  "path": "/finance/reports/balance-sheet",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "agedReceivables",
+  "method": "GET",
+  "path": "/finance/reports/aged-receivables",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "agedPayables",
+  "method": "GET",
+  "path": "/finance/reports/aged-payables",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "LedgerController",
+  "handler": "vat",
+  "method": "GET",
+  "path": "/finance/reports/vat",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "suppliers",
+  "method": "GET",
+  "path": "/finance/suppliers",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "addSupplier",
+  "method": "POST",
+  "path": "/finance/suppliers",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "updateSupplier",
+  "method": "PATCH",
+  "path": "/finance/suppliers/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/finance/supplier-invoices",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/finance/supplier-invoices/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/finance/supplier-invoices",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/finance/supplier-invoices/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "remove",
+  "method": "DELETE",
+  "path": "/finance/supplier-invoices/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "approve",
+  "method": "POST",
+  "path": "/finance/supplier-invoices/:id/approve",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayablesController",
+  "handler": "void",
+  "method": "POST",
+  "path": "/finance/supplier-invoices/:id/void",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PaymentsController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/finance/payments",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PaymentsController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/finance/payments",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "customers",
+  "method": "GET",
+  "path": "/finance/customers",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "addCustomer",
+  "method": "POST",
+  "path": "/finance/customers",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "updateCustomer",
+  "method": "PATCH",
+  "path": "/finance/customers/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/finance/customer-invoices",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/finance/customer-invoices/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/finance/customer-invoices",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "fromValuation",
+  "method": "POST",
+  "path": "/finance/customer-invoices/from-valuation",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/finance/customer-invoices/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "remove",
+  "method": "DELETE",
+  "path": "/finance/customer-invoices/:id",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "issue",
+  "method": "POST",
+  "path": "/finance/customer-invoices/:id/issue",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ReceivablesController",
+  "handler": "void",
+  "method": "POST",
+  "path": "/finance/customer-invoices/:id/void",
+  "module": "mod_finance",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "MeController",
+  "handler": "me",
+  "method": "GET",
+  "path": "/me",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer",
+   "client"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "kpis",
+  "method": "GET",
+  "path": "/hse/kpis",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "settings",
+  "method": "PATCH",
+  "path": "/hse/settings",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "incidents",
+  "method": "GET",
+  "path": "/hse/incidents",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "incident",
+  "method": "GET",
+  "path": "/hse/incidents/:id",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "report",
+  "method": "POST",
+  "path": "/hse/incidents",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "updateIncident",
+  "method": "PATCH",
+  "path": "/hse/incidents/:id",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "transitionIncident",
+  "method": "POST",
+  "path": "/hse/incidents/:id/transition",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "markReported",
+  "method": "POST",
+  "path": "/hse/incidents/:id/reported",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "talks",
+  "method": "GET",
+  "path": "/hse/toolbox-talks",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "addTalk",
+  "method": "POST",
+  "path": "/hse/toolbox-talks",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "inspections",
+  "method": "GET",
+  "path": "/hse/inspections",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "addInspection",
+  "method": "POST",
+  "path": "/hse/inspections",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "ncrs",
+  "method": "GET",
+  "path": "/hse/ncrs",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "ncr",
+  "method": "GET",
+  "path": "/hse/ncrs/:id",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "raiseNcr",
+  "method": "POST",
+  "path": "/hse/ncrs",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "updateNcr",
+  "method": "PATCH",
+  "path": "/hse/ncrs/:id",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "transitionNcr",
+  "method": "POST",
+  "path": "/hse/ncrs/:id/transition",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "actions",
+  "method": "GET",
+  "path": "/hse/actions",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance",
+   "viewer"
+  ],
+  "own": false
+ },
+ {
+  "controller": "HseController",
+  "handler": "addAction",
+  "method": "POST",
+  "path": "/hse/actions",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "HseController",
+  "handler": "completeAction",
+  "method": "POST",
+  "path": "/hse/actions/:id/complete",
+  "module": "mod_hse",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/plant/assets",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PlantController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/plant/assets/:id",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PlantController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/plant/assets",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/plant/assets/:id",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "move",
+  "method": "POST",
+  "path": "/plant/assets/:id/move",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "reading",
+  "method": "POST",
+  "path": "/plant/assets/:id/meter",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "usage",
+  "method": "POST",
+  "path": "/plant/assets/:id/usage",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "dispose",
+  "method": "POST",
+  "path": "/plant/assets/:id/dispose",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "costCodes",
+  "method": "GET",
+  "path": "/plant/projects/:projectId/cost-codes",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PlantController",
+  "handler": "addPlan",
+  "method": "POST",
+  "path": "/plant/assets/:id/plans",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "updatePlan",
+  "method": "PATCH",
+  "path": "/plant/plans/:planId",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "workOrders",
+  "method": "GET",
+  "path": "/plant/work-orders",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PlantController",
+  "handler": "addWorkOrder",
+  "method": "POST",
+  "path": "/plant/assets/:id/work-orders",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "start",
+  "method": "POST",
+  "path": "/plant/work-orders/:woId/start",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "complete",
+  "method": "POST",
+  "path": "/plant/work-orders/:woId/complete",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PlantController",
+  "handler": "cancel",
+  "method": "POST",
+  "path": "/plant/work-orders/:woId/cancel",
+  "module": "mod_fleet",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "employees",
+  "method": "GET",
+  "path": "/payroll/employees",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "employee",
+  "method": "GET",
+  "path": "/payroll/employees/:id",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "addEmployee",
+  "method": "POST",
+  "path": "/payroll/employees",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "updateEmployee",
+  "method": "PATCH",
+  "path": "/payroll/employees/:id",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "terminate",
+  "method": "POST",
+  "path": "/payroll/employees/:id/terminate",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "addCert",
+  "method": "POST",
+  "path": "/payroll/employees/:id/certifications",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "removeCert",
+  "method": "DELETE",
+  "path": "/payroll/certifications/:certId",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "leave",
+  "method": "GET",
+  "path": "/payroll/leave",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "requestLeave",
+  "method": "POST",
+  "path": "/payroll/leave",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "decide",
+  "method": "POST",
+  "path": "/payroll/leave/:id/decide",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "cancelLeave",
+  "method": "POST",
+  "path": "/payroll/leave/:id/cancel",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "costCodes",
+  "method": "GET",
+  "path": "/payroll/projects/:projectId/cost-codes",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "timesheets",
+  "method": "GET",
+  "path": "/payroll/timesheets",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "capture",
+  "method": "POST",
+  "path": "/payroll/timesheets",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "approve",
+  "method": "POST",
+  "path": "/payroll/timesheets/approve",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "reject",
+  "method": "POST",
+  "path": "/payroll/timesheets/reject",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "removeTime",
+  "method": "DELETE",
+  "path": "/payroll/timesheets/:id",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance",
+   "project_manager",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "settings",
+  "method": "GET",
+  "path": "/payroll/settings",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "updateSettings",
+  "method": "PATCH",
+  "path": "/payroll/settings",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "runs",
+  "method": "GET",
+  "path": "/payroll/pay-runs",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "run",
+  "method": "GET",
+  "path": "/payroll/pay-runs/:id",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "createRun",
+  "method": "POST",
+  "path": "/payroll/pay-runs",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "recalculate",
+  "method": "POST",
+  "path": "/payroll/pay-runs/:id/recalculate",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "finalise",
+  "method": "POST",
+  "path": "/payroll/pay-runs/:id/finalise",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "emp201",
+  "method": "GET",
+  "path": "/payroll/pay-runs/:id/emp201",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "yearEnd",
+  "method": "GET",
+  "path": "/payroll/year-end",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PayrollController",
+  "handler": "yearEndCertificate",
+  "method": "GET",
+  "path": "/payroll/year-end/certificates/:employeeId",
+  "module": "mod_payroll",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "people",
+  "method": "GET",
+  "path": "/pm/people",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "tasks",
+  "method": "GET",
+  "path": "/pm/tasks",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "task",
+  "method": "GET",
+  "path": "/pm/tasks/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "addTask",
+  "method": "POST",
+  "path": "/pm/tasks",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "updateTask",
+  "method": "PATCH",
+  "path": "/pm/tasks/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "move",
+  "method": "POST",
+  "path": "/pm/tasks/:id/move",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "progress",
+  "method": "POST",
+  "path": "/pm/tasks/:id/progress",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "deleteTask",
+  "method": "DELETE",
+  "path": "/pm/tasks/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "comment",
+  "method": "POST",
+  "path": "/pm/tasks/:id/comments",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "milestones",
+  "method": "GET",
+  "path": "/pm/milestones",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "addMilestone",
+  "method": "POST",
+  "path": "/pm/milestones",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "updateMilestone",
+  "method": "PATCH",
+  "path": "/pm/milestones/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "completeMilestone",
+  "method": "POST",
+  "path": "/pm/milestones/:id/complete",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "deleteMilestone",
+  "method": "DELETE",
+  "path": "/pm/milestones/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "risks",
+  "method": "GET",
+  "path": "/pm/risks",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "addRisk",
+  "method": "POST",
+  "path": "/pm/risks",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "updateRisk",
+  "method": "PATCH",
+  "path": "/pm/risks/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "meetings",
+  "method": "GET",
+  "path": "/pm/meetings",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "meeting",
+  "method": "GET",
+  "path": "/pm/meetings/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "addMeeting",
+  "method": "POST",
+  "path": "/pm/meetings",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "updateMeeting",
+  "method": "PATCH",
+  "path": "/pm/meetings/:id",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "costCodes",
+  "method": "GET",
+  "path": "/pm/projects/:id/cost-codes",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "earnedValue",
+  "method": "GET",
+  "path": "/pm/earned-value",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PmController",
+  "handler": "dashboard",
+  "method": "GET",
+  "path": "/pm/dashboard",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PmController",
+  "handler": "workloadReport",
+  "method": "GET",
+  "path": "/pm/workload",
+  "module": "mod_commercial",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PortalController",
+  "handler": "projects",
+  "method": "GET",
+  "path": "/portal/projects",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "client"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PortalController",
+  "handler": "project",
+  "method": "GET",
+  "path": "/portal/projects/:id",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "client"
+  ],
+  "own": false
+ },
+ {
+  "controller": "PortalController",
+  "handler": "requestSignoff",
+  "method": "POST",
+  "path": "/portal/milestones/:id/request-signoff",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PortalController",
+  "handler": "signoff",
+  "method": "POST",
+  "path": "/portal/milestones/:id/signoff",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "client"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PortalController",
+  "handler": "access",
+  "method": "GET",
+  "path": "/portal/access",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PortalController",
+  "handler": "grant",
+  "method": "POST",
+  "path": "/portal/access",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "PortalController",
+  "handler": "revoke",
+  "method": "DELETE",
+  "path": "/portal/access/:userId/:projectId",
+  "module": "mod_portal",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "settings",
+  "method": "GET",
+  "path": "/procurement/settings",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "updateSettings",
+  "method": "PATCH",
+  "path": "/procurement/settings",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": true
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "suppliers",
+  "method": "GET",
+  "path": "/procurement/suppliers",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "addSupplier",
+  "method": "POST",
+  "path": "/procurement/suppliers",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "updateSupplier",
+  "method": "PATCH",
+  "path": "/procurement/suppliers/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "costCodes",
+  "method": "GET",
+  "path": "/procurement/projects/:projectId/cost-codes",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "accounts",
+  "method": "GET",
+  "path": "/procurement/accounts",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/procurement/purchase-orders",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/procurement/purchase-orders/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/procurement/purchase-orders",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/procurement/purchase-orders/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "remove",
+  "method": "DELETE",
+  "path": "/procurement/purchase-orders/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "transition",
+  "method": "POST",
+  "path": "/procurement/purchase-orders/:id/transition",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "receive",
+  "method": "POST",
+  "path": "/procurement/purchase-orders/:id/receive",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance",
+   "site_foreman"
+  ],
+  "own": false
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "invoice",
+  "method": "POST",
+  "path": "/procurement/purchase-orders/:id/invoice",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "OrdersController",
+  "handler": "bbbee",
+  "method": "GET",
+  "path": "/procurement/reports/bbbee",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": true
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/procurement/rfqs",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/procurement/rfqs/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/procurement/rfqs",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "quote",
+  "method": "POST",
+  "path": "/procurement/rfqs/:id/quotes",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "removeQuote",
+  "method": "DELETE",
+  "path": "/procurement/rfqs/:id/quotes/:quoteId",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "award",
+  "method": "POST",
+  "path": "/procurement/rfqs/:id/award",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "RfqsController",
+  "handler": "cancel",
+  "method": "POST",
+  "path": "/procurement/rfqs/:id/cancel",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/procurement/subcontracts",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "get",
+  "method": "GET",
+  "path": "/procurement/subcontracts/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/procurement/subcontracts",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/procurement/subcontracts/:id",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "transition",
+  "method": "POST",
+  "path": "/procurement/subcontracts/:id/transition",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "addCertificate",
+  "method": "POST",
+  "path": "/procurement/subcontracts/:id/certificates",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "updateCertificate",
+  "method": "PATCH",
+  "path": "/procurement/subcontracts/:id/certificates/:certId",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "removeCertificate",
+  "method": "DELETE",
+  "path": "/procurement/subcontracts/:id/certificates/:certId",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "SubcontractsController",
+  "handler": "certify",
+  "method": "POST",
+  "path": "/procurement/subcontracts/:id/certificates/:certId/certify",
+  "module": "mod_procurement",
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager",
+   "finance"
+  ],
+  "own": false
+ },
+ {
+  "controller": "ProjectsController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/projects",
+  "module": null,
+  "public": false,
+  "roles": null,
+  "own": false
+ },
+ {
+  "controller": "ProjectsController",
+  "handler": "create",
+  "method": "POST",
+  "path": "/projects",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "ProjectsController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/projects/:id",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin",
+   "project_manager"
+  ],
+  "own": true
+ },
+ {
+  "controller": "UsersController",
+  "handler": "list",
+  "method": "GET",
+  "path": "/users",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": false
+ },
+ {
+  "controller": "UsersController",
+  "handler": "invite",
+  "method": "POST",
+  "path": "/users/invite",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": false
+ },
+ {
+  "controller": "UsersController",
+  "handler": "link",
+  "method": "POST",
+  "path": "/users/:id/link",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": false
+ },
+ {
+  "controller": "UsersController",
+  "handler": "update",
+  "method": "PATCH",
+  "path": "/users/:id",
+  "module": null,
+  "public": false,
+  "roles": [
+   "owner",
+   "admin"
+  ],
+  "own": false
+ }
+]

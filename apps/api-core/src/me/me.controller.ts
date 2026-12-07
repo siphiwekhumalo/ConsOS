@@ -2,7 +2,7 @@ import { Controller, Get, NotFoundException } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { schema } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, EVERYONE, Roles } from '../auth/decorators';
+import { CurrentUser, Permission } from '../auth/decorators';
 import { EntitlementsService } from '../auth/entitlements.service';
 import type { Principal } from '../auth/auth.types';
 
@@ -15,7 +15,7 @@ export class MeController {
 
   /** Who am I, which organisation, and which modules should the UI render. */
   @Get()
-  @Roles(...EVERYONE)
+  @Permission('*')
   async me(@CurrentUser() principal: Principal) {
     const result = await this.db.forTenant(principal.tenantId, async (tx) => {
       const [user] = await tx
@@ -41,6 +41,8 @@ export class MeController {
     return {
       ...result,
       modules: await this.entitlements.activeModules(principal.tenantId),
+      /** What this person may do (resolved by the access guard), so the UI shows only what works. */
+      permissions: [...(principal.permissions ?? [])].sort(),
     };
   }
 }

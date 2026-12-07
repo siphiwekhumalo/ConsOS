@@ -31,6 +31,14 @@ import { CrmController } from './crm/crm.controller';
 import { InventoryController } from './inventory/inventory.controller';
 import { AnalyticsController } from './analytics/analytics.controller';
 import { PmController } from './pm/pm.controller';
+import { WorkSetupController } from './pm/work/setup.controller';
+import { JobsController } from './pm/work/jobs.controller';
+import { ScopeController } from './pm/work/scope.controller';
+import { JobsService } from './pm/work/jobs.service';
+import { PlanningController } from './pm/work/planning.controller';
+import { PlanningService } from './pm/work/planning.service';
+import { ExecutionController } from './pm/work/execution.controller';
+import { InvoicingController } from './pm/work/invoicing.controller';
 import { FieldQueriesController } from './field/queries.controller';
 import { EstimatingController } from './estimating/estimating.controller';
 import { PortalController } from './portal/portal.controller';
@@ -79,11 +87,17 @@ export class AppModule {
         InventoryController,
         AnalyticsController,
         PmController,
+        WorkSetupController,
+        JobsController,
+        ScopeController,
+        PlanningController,
+        ExecutionController,
+        InvoicingController,
         FieldQueriesController,
         EstimatingController,
         PortalController,
       ],
-      providers: [StorageService, LedgerService, PurchaseOrdersService],
+      providers: [StorageService, LedgerService, PurchaseOrdersService, JobsService, PlanningService],
     };
   }
 }

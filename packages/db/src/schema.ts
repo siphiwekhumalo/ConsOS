@@ -64,7 +64,20 @@ export const users = pgTable('users', {
   fullName: text('full_name').notNull(),
   passwordHash: text('password_hash'), // NULL until the user accepts their invite
   role: userRole('role').notNull(),
+  customRoleId: uuid('custom_role_id'),
   isActive: boolean('is_active').notNull().default(true),
+  ...timestamps,
+});
+
+/** Configurable roles (0018): overrides of built-in roles, and custom roles. */
+export const roles = pgTable('roles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tenantId: uuid('tenant_id').notNull(),
+  key: text('key').notNull(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  isSystem: boolean('is_system').notNull().default(false),
+  permissions: text('permissions').array().notNull().default([]),
   ...timestamps,
 });
 
@@ -1396,3 +1409,6 @@ export const milestoneSignoffs = pgTable('milestone_signoffs', {
 
 export type RateItem = typeof rateItems.$inferSelect;
 export type FieldQuery = typeof fieldQueries.$inferSelect;
+
+// Work management (0018+), kept in its own file.
+export * from './schema-work';

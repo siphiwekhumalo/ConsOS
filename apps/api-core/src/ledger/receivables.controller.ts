@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { customerInvoicePosting, invoiceTotals, money, valuationInvoiceLines, vatFor } from './calc';
@@ -57,7 +57,6 @@ export const invoiceLabel = (n: number | null) => (n === null ? 'Draft' : `INV-$
 
 @Controller('finance')
 @RequiresModule('mod_finance')
-@Roles(...LEDGER_ROLES)
 export class ReceivablesController {
   constructor(
     private readonly db: DatabaseService,
@@ -67,11 +66,13 @@ export class ReceivablesController {
   // ================================================================ customers
 
   @Get('customers')
+  @Permission('receivables.view')
   customers(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => tx.select().from(C).orderBy(asc(C.name)));
   }
 
   @Post('customers')
+  @Permission('receivables.edit')
   async addCustomer(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(PartyBody.extend({ billingAddress: z.string().trim().max(500).nullable().optional() }))) body: z.infer<typeof PartyBody> & { billingAddress?: string | null }) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -85,6 +86,7 @@ export class ReceivablesController {
   }
 
   @Patch('customers/:id')
+  @Permission('receivables.edit')
   async updateCustomer(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(PartyBody.extend({ billingAddress: z.string().trim().max(500).nullable().optional() }).partial())) body: Partial<z.infer<typeof PartyBody>> & { billingAddress?: string | null }) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -101,6 +103,7 @@ export class ReceivablesController {
   // ================================================================ invoices
 
   @Get('customer-invoices')
+  @Permission('receivables.view')
   list(@CurrentUser() p: Principal, @Query('status') status?: string) {
     const statuses = schema.customerInvoiceStatus.enumValues as readonly string[];
     if (status && !statuses.includes(status)) throw new BadRequestException('Unknown status');
@@ -117,11 +120,13 @@ export class ReceivablesController {
   }
 
   @Get('customer-invoices/:id')
+  @Permission('receivables.view')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
 
   @Post('customer-invoices')
+  @Permission('receivables.edit')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(InvoiceBody)) body: z.infer<typeof InvoiceBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -149,6 +154,7 @@ export class ReceivablesController {
    * period less the retention movement, VAT on the net amount due.
    */
   @Post('customer-invoices/from-valuation')
+  @Permission('receivables.edit')
   async fromValuation(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(FromValuation)) body: z.infer<typeof FromValuation>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -201,6 +207,7 @@ export class ReceivablesController {
   }
 
   @Patch('customer-invoices/:id')
+  @Permission('receivables.edit')
   async update(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(InvoicePatch)) body: z.infer<typeof InvoicePatch>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -227,6 +234,7 @@ export class ReceivablesController {
   }
 
   @Delete('customer-invoices/:id')
+  @Permission('receivables.edit')
   async remove(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -243,6 +251,7 @@ export class ReceivablesController {
   /** Issue: assigns the next gap-free tax invoice number and posts Dr receivables, Cr revenue + VAT output. */
   @Post('customer-invoices/:id/issue')
   @HttpCode(200)
+  @Permission('receivables.edit')
   async issue(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -285,6 +294,7 @@ export class ReceivablesController {
   /** Void an issued, unpaid tax invoice (in practice: the credit note that cancels it). */
   @Post('customer-invoices/:id/void')
   @HttpCode(200)
+  @Permission('receivables.edit')
   async void(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Void)) body: z.infer<typeof Void>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

@@ -17,7 +17,7 @@ import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { ageing, balanceSheet, incomeStatement, money, trialBalance, vatSummary } from './calc';
@@ -79,7 +79,6 @@ export const LEDGER_ROLES = ['owner', 'admin', 'finance'] as const;
 
 @Controller('finance')
 @RequiresModule('mod_finance')
-@Roles(...LEDGER_ROLES)
 export class LedgerController {
   constructor(
     private readonly db: DatabaseService,
@@ -89,6 +88,7 @@ export class LedgerController {
   // ================================================================ setup & settings
 
   @Get('settings')
+  @Permission('finance.view')
   settings(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadSettings(tx));
   }
@@ -96,6 +96,7 @@ export class LedgerController {
   /** Create the default chart of accounts and settings. Safe to call once. */
   @Post('setup')
   @HttpCode(200)
+  @Permission('finance.settings')
   setup(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [existing] = await tx.select({ id: A.id }).from(A).limit(1);
@@ -108,6 +109,7 @@ export class LedgerController {
   }
 
   @Patch('settings')
+  @Permission('finance.settings')
   updateSettings(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Settings)) body: z.infer<typeof Settings>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [before] = await tx.select().from(FS).where(eq(FS.tenantId, p.tenantId));
@@ -135,6 +137,7 @@ export class LedgerController {
 
   /** Chart of accounts with all-time balances. */
   @Get('accounts')
+  @Permission('finance.view')
   accounts(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [accounts, balances] = await Promise.all([tx.select().from(A).orderBy(asc(A.code)), this.ledger.balances(tx, null, null)]);
@@ -148,6 +151,7 @@ export class LedgerController {
   }
 
   @Post('accounts')
+  @Permission('finance.post')
   async addAccount(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(AccountBody)) body: z.infer<typeof AccountBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -161,6 +165,7 @@ export class LedgerController {
   }
 
   @Patch('accounts/:id')
+  @Permission('finance.post')
   async updateAccount(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(AccountPatch)) body: z.infer<typeof AccountPatch>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -180,6 +185,7 @@ export class LedgerController {
 
   /** One account's postings with a running balance. */
   @Get('accounts/:id/ledger')
+  @Permission('finance.view')
   accountLedger(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Query('from') from?: string, @Query('to') to?: string) {
     const f = dateParam(from, null);
     const t = dateParam(to, null);
@@ -226,6 +232,7 @@ export class LedgerController {
   // ================================================================ journals
 
   @Get('journals')
+  @Permission('finance.view')
   journals(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string, @Query('source') source?: string) {
     const f = dateParam(from, null);
     const t = dateParam(to, null);
@@ -258,6 +265,7 @@ export class LedgerController {
 
   /** A manual journal (accruals, opening balances, corrections). */
   @Post('journals')
+  @Permission('finance.post')
   async addJournal(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(ManualJournal)) body: z.infer<typeof ManualJournal>) {
     const lines = body.lines.map((l) => {
       const dr = new Decimal(l.debit ?? 0);
@@ -279,6 +287,7 @@ export class LedgerController {
 
   @Post('journals/:id/reverse')
   @HttpCode(200)
+  @Permission('finance.post')
   async reverse(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Reverse)) body: z.infer<typeof Reverse>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -298,6 +307,7 @@ export class LedgerController {
   // ================================================================ reports
 
   @Get('reports/trial-balance')
+  @Permission('finance.view')
   trialBalance(@CurrentUser() p: Principal, @Query('asAt') asAt?: string) {
     const at = dateParam(asAt, today())!;
     return this.db.forTenant(p.tenantId, async (tx) => {
@@ -307,6 +317,7 @@ export class LedgerController {
   }
 
   @Get('reports/income-statement')
+  @Permission('finance.view')
   incomeStatement(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const s = await this.loadSettings(tx);
@@ -319,6 +330,7 @@ export class LedgerController {
   }
 
   @Get('reports/balance-sheet')
+  @Permission('finance.view')
   balanceSheet(@CurrentUser() p: Principal, @Query('asAt') asAt?: string) {
     const at = dateParam(asAt, today())!;
     return this.db.forTenant(p.tenantId, async (tx) => {
@@ -328,6 +340,7 @@ export class LedgerController {
   }
 
   @Get('reports/aged-receivables')
+  @Permission('finance.view')
   agedReceivables(@CurrentUser() p: Principal, @Query('asAt') asAt?: string) {
     const at = dateParam(asAt, today())!;
     const CI = schema.customerInvoices;
@@ -343,6 +356,7 @@ export class LedgerController {
   }
 
   @Get('reports/aged-payables')
+  @Permission('finance.view')
   agedPayables(@CurrentUser() p: Principal, @Query('asAt') asAt?: string) {
     const at = dateParam(asAt, today())!;
     const SI = schema.supplierInvoices;
@@ -359,6 +373,7 @@ export class LedgerController {
 
   /** VAT201 working paper for a tax period. Verify before submitting to SARS. */
   @Get('reports/vat')
+  @Permission('finance.view')
   vat(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string) {
     const t = dateParam(to, today())!;
     const f = dateParam(from, `${t.slice(0, 7)}-01`)!;

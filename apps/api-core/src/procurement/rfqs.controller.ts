@@ -14,7 +14,7 @@ import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -58,7 +58,6 @@ const Cancel = z.object({ reason: z.string().trim().min(1).max(500) });
 
 @Controller('procurement/rfqs')
 @RequiresModule('mod_procurement')
-@Roles('owner', 'admin', 'project_manager', 'finance')
 export class RfqsController {
   constructor(
     private readonly db: DatabaseService,
@@ -67,6 +66,7 @@ export class RfqsController {
   ) {}
 
   @Get()
+  @Permission('procurement.rfqs')
   list(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rfqs = await tx.select().from(R).orderBy(desc(R.rfqNo)).limit(300);
@@ -76,11 +76,13 @@ export class RfqsController {
   }
 
   @Get(':id')
+  @Permission('procurement.rfqs')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
 
   @Post()
+  @Permission('procurement.rfqs')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(RfqBody)) body: z.infer<typeof RfqBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -97,6 +99,7 @@ export class RfqsController {
 
   /** Record (or replace) a supplier's quote. */
   @Post(':id/quotes')
+  @Permission('procurement.rfqs')
   async quote(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(QuoteBody)) body: z.infer<typeof QuoteBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -123,6 +126,7 @@ export class RfqsController {
   }
 
   @Delete(':id/quotes/:quoteId')
+  @Permission('procurement.rfqs')
   async removeQuote(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Param('quoteId', ParseUUIDPipe) quoteId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -140,6 +144,7 @@ export class RfqsController {
    */
   @Post(':id/award')
   @HttpCode(200)
+  @Permission('procurement.rfqs')
   async award(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Award)) body: z.infer<typeof Award>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -190,6 +195,7 @@ export class RfqsController {
 
   @Post(':id/cancel')
   @HttpCode(200)
+  @Permission('procurement.rfqs')
   async cancel(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Cancel)) body: z.infer<typeof Cancel>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

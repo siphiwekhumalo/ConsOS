@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -112,7 +112,6 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 @Controller('payroll')
 @RequiresModule('mod_payroll')
-@Roles(...WORKFORCE)
 export class PayrollController {
   constructor(
     private readonly db: DatabaseService,
@@ -123,6 +122,7 @@ export class PayrollController {
 
   /** Everyone on the books, without pay or personal details unless the caller handles payroll. */
   @Get('employees')
+  @Permission('people.view')
   employees(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [rows, certs] = await Promise.all([
@@ -139,12 +139,13 @@ export class PayrollController {
   }
 
   @Get('employees/:id')
+  @Permission('people.view')
   employee(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadEmployee(tx, p, id));
   }
 
   @Post('employees')
-  @Roles(...PAYROLL)
+  @Permission('payroll.employees')
   async addEmployee(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(EmployeeBody)) body: z.infer<typeof EmployeeBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -161,7 +162,7 @@ export class PayrollController {
   }
 
   @Patch('employees/:id')
-  @Roles(...PAYROLL)
+  @Permission('payroll.employees')
   async updateEmployee(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(EmployeePatch)) body: z.infer<typeof EmployeePatch>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -184,7 +185,7 @@ export class PayrollController {
 
   @Post('employees/:id/terminate')
   @HttpCode(200)
-  @Roles(...PAYROLL)
+  @Permission('payroll.employees')
   async terminate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Terminate)) body: z.infer<typeof Terminate>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -202,7 +203,7 @@ export class PayrollController {
   // ================================================================ certifications
 
   @Post('employees/:id/certifications')
-  @Roles('owner', 'admin', 'finance', 'project_manager')
+  @Permission('people.certs')
   async addCert(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(CertBody)) body: z.infer<typeof CertBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -217,7 +218,7 @@ export class PayrollController {
   }
 
   @Delete('certifications/:certId')
-  @Roles('owner', 'admin', 'finance', 'project_manager')
+  @Permission('people.certs')
   async removeCert(@CurrentUser() p: Principal, @Param('certId', ParseUUIDPipe) certId: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [c] = await tx.delete(C).where(eq(C.id, certId)).returning();
@@ -230,6 +231,7 @@ export class PayrollController {
   // ================================================================ leave
 
   @Get('leave')
+  @Permission('people.view')
   leave(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (await tx.select({ l: L, firstName: E.firstName, lastName: E.lastName, employeeNo: E.employeeNo }).from(L).innerJoin(E, eq(E.id, L.employeeId)).orderBy(desc(L.startsOn)).limit(500))
@@ -238,6 +240,7 @@ export class PayrollController {
   }
 
   @Post('leave')
+  @Permission('people.capture')
   async requestLeave(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(LeaveBody)) body: z.infer<typeof LeaveBody>) {
     if (body.endsOn < body.startsOn) throw new BadRequestException('The leave ends before it starts');
     const days = body.days ?? String(workingDays(body.startsOn, body.endsOn));
@@ -258,7 +261,7 @@ export class PayrollController {
   /** Approve or reject. Approval warns nothing: balances are shown to the approver, and unpaid leave covers shortfalls. */
   @Post('leave/:id/decide')
   @HttpCode(200)
-  @Roles(...APPROVERS)
+  @Permission('people.approve')
   async decide(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Decide)) body: z.infer<typeof Decide>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -277,6 +280,7 @@ export class PayrollController {
 
   @Post('leave/:id/cancel')
   @HttpCode(200)
+  @Permission('people.capture')
   async cancelLeave(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -296,6 +300,7 @@ export class PayrollController {
 
   /** Cost codes to book time to (codes and descriptions only, no financials). */
   @Get('projects/:projectId/cost-codes')
+  @Permission('people.view')
   costCodes(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
     const CC = schema.costCodes;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -304,6 +309,7 @@ export class PayrollController {
   }
 
   @Get('timesheets')
+  @Permission('people.view')
   timesheets(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string, @Query('projectId') projectId?: string, @Query('status') status?: string) {
     const f = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : new Date(Date.now() - 13 * 86_400_000).toISOString().slice(0, 10);
     const t = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : today();
@@ -325,6 +331,7 @@ export class PayrollController {
 
   /** Capture a crew's day (or week) of time in one go. */
   @Post('timesheets')
+  @Permission('people.capture')
   async capture(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(TimeBody)) body: z.infer<typeof TimeBody>) {
     if (body.entries.some((e) => e.workDate > today())) throw new BadRequestException('Time cannot be captured for future dates');
     try {
@@ -343,19 +350,20 @@ export class PayrollController {
 
   @Post('timesheets/approve')
   @HttpCode(200)
-  @Roles(...APPROVERS)
+  @Permission('people.approve')
   approve(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Ids)) body: z.infer<typeof Ids>) {
     return this.decideTime(p, body.ids, 'approved');
   }
 
   @Post('timesheets/reject')
   @HttpCode(200)
-  @Roles(...APPROVERS)
+  @Permission('people.approve')
   reject(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Ids)) body: z.infer<typeof Ids>) {
     return this.decideTime(p, body.ids, 'rejected');
   }
 
   @Delete('timesheets/:id')
+  @Permission('people.capture')
   async removeTime(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -390,7 +398,7 @@ export class PayrollController {
   // ================================================================ settings
 
   @Get('settings')
-  @Roles(...PAYROLL)
+  @Permission('payroll.view')
   settings(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [s] = await tx.select().from(S);
@@ -400,7 +408,7 @@ export class PayrollController {
   }
 
   @Patch('settings')
-  @Roles('owner', 'admin')
+  @Permission('payroll.settings')
   async updateSettings(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(SettingsBody)) body: z.infer<typeof SettingsBody>) {
     await this.db.forTenant(p.tenantId, async (tx) => {
       await tx.insert(S).values({ tenantId: p.tenantId, ...body }).onConflictDoUpdate({ target: S.tenantId, set: body });
@@ -412,20 +420,20 @@ export class PayrollController {
   // ================================================================ pay runs
 
   @Get('pay-runs')
-  @Roles(...PAYROLL)
+  @Permission('payroll.view')
   runs(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => tx.select().from(PR).orderBy(desc(PR.period)));
   }
 
   @Get('pay-runs/:id')
-  @Roles(...PAYROLL)
+  @Permission('payroll.view')
   run(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadRun(tx, id));
   }
 
   /** Draft a month's payroll from current rates, approved time and approved unpaid leave. */
   @Post('pay-runs')
-  @Roles(...PAYROLL)
+  @Permission('payroll.run')
   async createRun(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(RunBody)) body: z.infer<typeof RunBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -442,7 +450,7 @@ export class PayrollController {
 
   @Post('pay-runs/:id/recalculate')
   @HttpCode(200)
-  @Roles(...PAYROLL)
+  @Permission('payroll.run')
   async recalculate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -461,7 +469,7 @@ export class PayrollController {
    */
   @Post('pay-runs/:id/finalise')
   @HttpCode(200)
-  @Roles(...PAYROLL)
+  @Permission('payroll.run')
   async finalise(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -544,7 +552,7 @@ export class PayrollController {
 
   /** EMP201 working paper: what is due to SARS by the 7th of the following month. */
   @Get('pay-runs/:id/emp201')
-  @Roles(...PAYROLL)
+  @Permission('payroll.view')
   emp201(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const run = await this.getRun(tx, id);
@@ -581,7 +589,7 @@ export class PayrollController {
    * Interim covers March to August; annual covers the whole year.
    */
   @Get('year-end')
-  @Roles(...PAYROLL)
+  @Permission('payroll.view')
   yearEnd(@CurrentUser() p: Principal, @Query('taxYear') taxYearParam?: string, @Query('kind') kindParam?: string) {
     const taxYear = taxYearParam ?? taxYearFor(today());
     if (!/^\d{4}\/\d{2}$/.test(taxYear)) throw new BadRequestException('Tax year as 2026/27');
@@ -604,7 +612,7 @@ export class PayrollController {
 
   /** One employee's IRP5 or IT3(a), with their ID and tax numbers (the view is recorded). */
   @Get('year-end/certificates/:employeeId')
-  @Roles(...PAYROLL)
+  @Permission('payroll.view')
   yearEndCertificate(@CurrentUser() p: Principal, @Param('employeeId', ParseUUIDPipe) employeeId: string, @Query('taxYear') taxYearParam?: string) {
     const taxYear = taxYearParam ?? taxYearFor(today());
     return this.db.forTenant(p.tenantId, async (tx) => {

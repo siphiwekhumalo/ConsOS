@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { milestoneState } from '../pm/calc';
@@ -31,11 +31,11 @@ const Grant = z.object({ userId: z.string().uuid(), projectId: z.string().uuid()
  */
 @Controller('portal')
 @RequiresModule('mod_portal')
-@Roles(...VIEWERS)
 export class PortalController {
   constructor(private readonly db: DatabaseService) {}
 
   @Get('projects')
+  @Permission('portal.view')
   projects(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = p.role === 'client'
@@ -46,6 +46,7 @@ export class PortalController {
   }
 
   @Get('projects/:id')
+  @Permission('portal.view')
   project(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       await this.mustSee(tx, p, id);
@@ -83,7 +84,7 @@ export class PortalController {
 
   /** Staff ask the client to sign off a completed milestone. */
   @Post('milestones/:id/request-signoff')
-  @Roles(...MANAGERS)
+  @Permission('portal.manage')
   requestSignoff(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [m] = await tx.select().from(M).where(eq(M.id, id));
@@ -99,7 +100,7 @@ export class PortalController {
 
   /** The client accepts or rejects a milestone they were asked to sign off. */
   @Post('milestones/:id/signoff')
-  @Roles('client')
+  @Permission('portal.signoff')
   signoff(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Decide)) body: z.infer<typeof Decide>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [m] = await tx.select().from(M).where(eq(M.id, id));
@@ -118,7 +119,7 @@ export class PortalController {
 
   /** Client accounts and the projects each can see. */
   @Get('access')
-  @Roles(...MANAGERS)
+  @Permission('portal.manage')
   access(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [clients, grants] = await Promise.all([
@@ -130,7 +131,7 @@ export class PortalController {
   }
 
   @Post('access')
-  @Roles(...MANAGERS)
+  @Permission('portal.manage')
   grant(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(Grant)) body: z.infer<typeof Grant>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [u] = await tx.select({ role: U.role, fullName: U.fullName }).from(U).where(eq(U.id, body.userId));
@@ -143,7 +144,7 @@ export class PortalController {
   }
 
   @Delete('access/:userId/:projectId')
-  @Roles(...MANAGERS)
+  @Permission('portal.manage')
   revoke(@CurrentUser() p: Principal, @Param('userId', ParseUUIDPipe) userId: string, @Param('projectId', ParseUUIDPipe) projectId: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       await tx.delete(PA).where(and(eq(PA.userId, userId), eq(PA.projectId, projectId)));

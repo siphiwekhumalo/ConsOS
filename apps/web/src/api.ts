@@ -17,6 +17,8 @@ export interface Me {
   user: { id: string; email: string; fullName: string; role: Role };
   tenant: { id: string; slug: string; name: string; tier: string };
   modules: ModuleId[];
+  /** Permission keys this person holds (older APIs may not send them). */
+  permissions?: string[];
 }
 
 export interface Project {
@@ -1311,6 +1313,8 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** Line-by-line problems some endpoints return (file imports, settings). */
+    public readonly errors?: string[],
   ) {
     super(message);
   }
@@ -1356,7 +1360,7 @@ export const session = {
 };
 
 /** Calls any of the three services; paths start with /api, /sync or /ai. */
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('Content-Type', 'application/json');
   const token = session.token;
@@ -1370,18 +1374,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     window.dispatchEvent(new Event(SESSION_EXPIRED));
   }
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string | string[]; detail?: unknown };
+    const body = (await res.json().catch(() => ({}))) as { message?: string | string[]; detail?: unknown; errors?: unknown };
     const detail = typeof body.detail === 'string' ? body.detail : Array.isArray(body.detail) ? 'Invalid request' : undefined;
     const message = Array.isArray(body.message) ? body.message.join(', ') : body.message ?? detail ?? res.statusText;
-    throw new ApiError(res.status, message);
+    const errors = Array.isArray(body.errors) ? body.errors.filter((e): e is string => typeof e === 'string') : undefined;
+    throw new ApiError(res.status, message, errors);
   }
   return (await res.json()) as T;
 }
 
-const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
-const patch = <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+export const post = <T>(path: string, body: unknown) => request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+export const patch = <T>(path: string, body: unknown) => request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 /** Query string from the defined, non-empty values only. */
-const qs = (q: Record<string, string | undefined>) => {
+export const qs = (q: Record<string, string | undefined>) => {
   const p = new URLSearchParams(Object.entries(q).filter((e): e is [string, string] => Boolean(e[1])));
   const s = p.toString();
   return s ? `?${s}` : '';
