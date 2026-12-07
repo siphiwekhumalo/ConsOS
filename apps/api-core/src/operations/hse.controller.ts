@@ -16,7 +16,7 @@ import { and, asc, desc, eq, gte, lte } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -99,7 +99,6 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 @Controller('hse')
 @RequiresModule('mod_hse')
-@Roles(...READERS)
 export class HseController {
   constructor(
     private readonly db: DatabaseService,
@@ -110,6 +109,7 @@ export class HseController {
 
   /** LTIFR / TRIFR, incident counts, open actions and NCRs for a period (default: last 12 months). */
   @Get('kpis')
+  @Permission('hse.view')
   kpis(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string, @Query('projectId') projectId?: string) {
     const t = to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : today();
     const f = from && /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : `${Number(t.slice(0, 4)) - 1}${t.slice(4)}`;
@@ -150,7 +150,7 @@ export class HseController {
   }
 
   @Patch('settings')
-  @Roles('owner', 'admin')
+  @Permission('hse.settings')
   settings(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(z.object({ hoursPerShift: z.string().regex(/^\d{1,2}(\.\d)?$/) }))) body: { hoursPerShift: string }) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       await tx.insert(schema.hseSettings).values({ tenantId: p.tenantId, ...body }).onConflictDoUpdate({ target: schema.hseSettings.tenantId, set: body });
@@ -162,6 +162,7 @@ export class HseController {
   // ================================================================ incidents
 
   @Get('incidents')
+  @Permission('hse.view')
   incidents(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (await tx.select({ i: I, projectCode: P.code }).from(I).leftJoin(P, eq(P.id, I.projectId)).orderBy(desc(I.occurredAt)).limit(500)).map((r) => ({ ...r.i, number: label('INC', r.i.incidentNo), projectCode: r.projectCode })),
@@ -169,13 +170,14 @@ export class HseController {
   }
 
   @Get('incidents/:id')
+  @Permission('hse.view')
   incident(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadIncident(tx, id));
   }
 
   /** Report an incident. OHSA s24 and COIDA reportability are flagged from the type and severity. */
   @Post('incidents')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async report(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(IncidentBody)) body: z.infer<typeof IncidentBody>) {
     if (new Date(body.occurredAt).getTime() > Date.now() + 5 * 60_000) throw new BadRequestException('The incident time is in the future');
     try {
@@ -195,7 +197,7 @@ export class HseController {
   }
 
   @Patch('incidents/:id')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async updateIncident(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(IncidentBody.partial())) body: Partial<z.infer<typeof IncidentBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -217,6 +219,7 @@ export class HseController {
 
   @Post('incidents/:id/transition')
   @HttpCode(200)
+  @Permission('hse.transition')
   async transitionIncident(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(IncidentTransition)) body: z.infer<typeof IncidentTransition>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -246,7 +249,7 @@ export class HseController {
   /** Record the date the incident was reported to the Department of Employment and Labour or the Compensation Fund. */
   @Post('incidents/:id/reported')
   @HttpCode(200)
-  @Roles(...SIGN_OFF)
+  @Permission('hse.signoff')
   async markReported(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Reported)) body: z.infer<typeof Reported>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -263,6 +266,7 @@ export class HseController {
   // ================================================================ toolbox talks
 
   @Get('toolbox-talks')
+  @Permission('hse.view')
   talks(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (await tx.select({ t: TT, projectCode: P.code }).from(TT).innerJoin(P, eq(P.id, TT.projectId)).orderBy(desc(TT.heldOn)).limit(300)).map((r) => ({ ...r.t, projectCode: r.projectCode })),
@@ -270,7 +274,7 @@ export class HseController {
   }
 
   @Post('toolbox-talks')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async addTalk(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(TalkBody)) body: z.infer<typeof TalkBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -286,6 +290,7 @@ export class HseController {
   // ================================================================ inspections
 
   @Get('inspections')
+  @Permission('hse.view')
   inspections(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (await tx.select({ i: IN, projectCode: P.code, inspectorName: schema.users.fullName }).from(IN).leftJoin(P, eq(P.id, IN.projectId)).innerJoin(schema.users, eq(schema.users.id, IN.inspector)).orderBy(desc(IN.inspectedOn), desc(IN.inspectionNo)).limit(300))
@@ -295,7 +300,7 @@ export class HseController {
 
   /** Sign off a completed checklist. It cannot be edited afterwards. */
   @Post('inspections')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async addInspection(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(InspectionBody)) body: z.infer<typeof InspectionBody>) {
     if (!body.projectId && !body.assetId) throw new BadRequestException('Choose the project or the asset inspected');
     try {
@@ -317,6 +322,7 @@ export class HseController {
   // ================================================================ NCRs
 
   @Get('ncrs')
+  @Permission('hse.view')
   ncrs(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (await tx.select({ n: N, projectCode: P.code }).from(N).innerJoin(P, eq(P.id, N.projectId)).orderBy(desc(N.ncrNo)).limit(500)).map((r) => ({ ...r.n, number: label('NCR', r.n.ncrNo), projectCode: r.projectCode, overdue: isOverdue(r.n.dueOn, r.n.status, today()) })),
@@ -324,12 +330,13 @@ export class HseController {
   }
 
   @Get('ncrs/:id')
+  @Permission('hse.view')
   ncr(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadNcr(tx, id));
   }
 
   @Post('ncrs')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async raiseNcr(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(NcrBody)) body: z.infer<typeof NcrBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -344,7 +351,7 @@ export class HseController {
   }
 
   @Patch('ncrs/:id')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async updateNcr(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(NcrBody.partial())) body: Partial<z.infer<typeof NcrBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -361,6 +368,7 @@ export class HseController {
   /** open → action proposed → closed (verified by a project manager or administrator). */
   @Post('ncrs/:id/transition')
   @HttpCode(200)
+  @Permission('hse.transition')
   async transitionNcr(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(NcrTransition)) body: z.infer<typeof NcrTransition>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -389,6 +397,7 @@ export class HseController {
   // ================================================================ corrective actions
 
   @Get('actions')
+  @Permission('hse.view')
   actions(@CurrentUser() p: Principal, @Query('status') status?: string) {
     if (status && status !== 'open' && status !== 'done') throw new BadRequestException('status is open or done');
     return this.db.forTenant(p.tenantId, async (tx) =>
@@ -398,7 +407,7 @@ export class HseController {
   }
 
   @Post('actions')
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async addAction(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(ActionBody)) body: z.infer<typeof ActionBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -414,7 +423,7 @@ export class HseController {
 
   @Post('actions/:id/complete')
   @HttpCode(200)
-  @Roles(...REPORTERS)
+  @Permission('hse.report')
   async completeAction(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(ActionComplete)) body: z.infer<typeof ActionComplete>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

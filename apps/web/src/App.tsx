@@ -119,7 +119,7 @@ export function App() {
   }
   if (!me) return <Login notice={notice} onLoggedIn={() => { setNotice(null); void loadMe(); }} />;
 
-  const groups = visibleGroups(me.modules, me.user.role);
+  const groups = visibleGroups(me.modules, me.user.role, me.permissions);
   const allowed = allowedPaths(groups);
   const guard = (path: string, el: ReactElement) => (allowed.has(path) ? el : <Navigate to="/" replace />);
 

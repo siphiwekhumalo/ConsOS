@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { autoMatch, money, parseStatementAmount } from './calc';
@@ -45,7 +45,6 @@ const PostLine = z.object({ accountId: z.string().uuid(), description: z.string(
 
 @Controller('finance/bank')
 @RequiresModule('mod_finance')
-@Roles(...LEDGER_ROLES)
 export class BankingController {
   constructor(
     private readonly db: DatabaseService,
@@ -54,6 +53,7 @@ export class BankingController {
 
   /** Reconciliation workspace for one bank account. */
   @Get(':accountId')
+  @Permission('finance.view')
   get(@CurrentUser() p: Principal, @Param('accountId', ParseUUIDPipe) accountId: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, accountId));
   }
@@ -64,6 +64,7 @@ export class BankingController {
    */
   @Post(':accountId/import')
   @HttpCode(200)
+  @Permission('finance.banking')
   async import(@CurrentUser() p: Principal, @Param('accountId', ParseUUIDPipe) accountId: string, @Body(new ZodBodyPipe(Import)) body: z.infer<typeof Import>) {
     const seen = new Map<string, number>();
     const values = body.lines.map((l, i) => {
@@ -106,6 +107,7 @@ export class BankingController {
   /** Match every statement line that has exactly one obvious ledger counterpart. */
   @Post(':accountId/auto-match')
   @HttpCode(200)
+  @Permission('finance.banking')
   async autoMatch(@CurrentUser() p: Principal, @Param('accountId', ParseUUIDPipe) accountId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -129,6 +131,7 @@ export class BankingController {
 
   @Post('lines/:id/match')
   @HttpCode(200)
+  @Permission('finance.banking')
   async match(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Match)) body: z.infer<typeof Match>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -145,6 +148,7 @@ export class BankingController {
 
   @Post('lines/:id/unmatch')
   @HttpCode(200)
+  @Permission('finance.banking')
   async unmatch(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -165,6 +169,7 @@ export class BankingController {
    */
   @Post('lines/:id/post')
   @HttpCode(200)
+  @Permission('finance.banking')
   async post(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(PostLine)) body: z.infer<typeof PostLine>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

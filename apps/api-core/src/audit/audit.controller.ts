@@ -3,7 +3,7 @@ import { and, desc, eq, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { schema, verifyAuditChain } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, Roles } from '../auth/decorators';
+import { CurrentUser, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 
@@ -16,12 +16,12 @@ const ListQuery = z.object({
 type ListQuery = z.infer<typeof ListQuery>;
 
 @Controller('audit')
-@Roles('owner', 'admin', 'finance')
 export class AuditController {
   constructor(private readonly db: DatabaseService) {}
 
   /** Newest-first page of the tenant's audit trail. Paginate with ?beforeSeq=. */
   @Get('events')
+  @Permission('audit.view')
   list(@CurrentUser() p: Principal, @Query(new ZodBodyPipe(ListQuery)) q: ListQuery) {
     const e = schema.auditEvents;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -50,7 +50,7 @@ export class AuditController {
 
   /** Recompute the tenant's hash chain. Evidence for FIDIC/NEC disputes and auditors. */
   @Get('verify')
-  @Roles('owner', 'admin')
+  @Permission('audit.verify')
   verify(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const result = await verifyAuditChain(tx);

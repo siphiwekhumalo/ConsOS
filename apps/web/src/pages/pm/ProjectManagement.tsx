@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Calculator, CalendarDays, Flag, Gauge, GanttChart, KanbanSquare, LayoutDashboard, ListTodo, Plus, ShieldAlert, Users } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { EarnedValue } from './EarnedValue';
 import { api, type Me, type Project } from '../../api';
 import { useSection } from '../../lib/section';
+import { modeMeta, useWorkMode } from '../../lib/workMode';
+import { ALL_NAV, sectionAllowed } from '../../modules';
 import { Badge, Button, PageHeader, Select, Tabs } from '../../components/ui';
 import { Pipeline } from '../commercial/Pipeline';
 import { Board } from './Board';
@@ -14,14 +16,36 @@ import { Risks } from './Risks';
 import { Schedule } from './Schedule';
 import { Tasks } from './Tasks';
 import { Workload } from './Workload';
+import { WorkSetup } from './work/Setup';
+import { Jobs } from './work/Jobs';
+import { Approvals } from './work/Approvals';
+import { ClientPos } from './work/ClientPos';
+import { WorkPack } from './work/WorkPack';
+import { PpmBoard } from './work/PpmBoard';
+import { Crews } from './work/Crews';
+import { PlanningReport } from './work/PlanningReport';
+import { TimeImports } from './work/TimeImports';
+import { Transmittals } from './work/Transmittals';
+import { Remittance } from './work/Remittance';
+import { WorkReports } from './work/WorkReports';
+import { NotificationBell } from './work/NotificationBell';
 import { MANAGERS, NewTaskDialog, TaskPanel, type PmCtx, type Person } from './shared';
 
-type Section = 'board' | 'tasks' | 'schedule' | 'milestones' | 'risks' | 'meetings' | 'workload' | 'earned-value' | 'estimates';
-const COMMERCIAL = ['owner', 'admin', 'project_manager', 'finance'];
+type Section = 'board' | 'tasks' | 'schedule' | 'milestones' | 'risks' | 'meetings' | 'workload' | 'earned-value' | 'estimates' | 'setup' | 'jobs' | 'approvals' | 'client-pos' | 'workpack' | 'ppm' | 'crews' | 'planning-report' | 'time-imports' | 'transmittals' | 'remittance' | 'work-reports';
+/** Which job phases each mode's job register shows. */
+const MODE_PHASES: Record<string, string> = { projects: 'scoping,estimation', scoping: 'scoping,estimation', planning: 'planning', execution: 'execution', invoicing: 'handover,invoicing,transmission,payment' };
+/** Sections that work on one project's tasks; the others have their own filters. */
+const TASK_SECTIONS: (Section | '')[] = ['', 'board', 'tasks', 'schedule', 'milestones', 'risks', 'meetings', 'workload', 'earned-value'];
 
-/** Project management: the Kanban board and everything around it, filtered to one project or all. */
+/**
+ * Project management: projects (tasks, milestones, risks, meetings) and client
+ * work (scope, price, plan, execute, invoice). The mode switch picks which
+ * pages are in view; it never changes what anyone may do.
+ */
 export function ProjectManagement({ me }: { me: Me }) {
   const [section, setSection] = useSection<Section>('/pm', me);
+  const [mode] = useWorkMode();
+  const meta = modeMeta(mode);
   const [params, setParams] = useSearchParams();
   const projectId = params.get('project') ?? '';
   const [projects, setProjects] = useState<Project[]>([]);
@@ -42,42 +66,34 @@ export function ProjectManagement({ me }: { me: Me }) {
   const setProject = (id: string) => setParams((p) => { const next = new URLSearchParams(p); if (id) next.set('project', id); else next.delete('project'); return next; }, { replace: true });
   const go = (s: string) => setSection(s as Section | '');
 
+  // Tabs: this mode's pages, plus the open page if it belongs to another mode (a deep link keeps working).
+  const all = (ALL_NAV.find((n) => n.path === '/pm')?.sections ?? []).filter((s) => sectionAllowed(s, me.user.role, me.permissions));
+  const tabs = all.filter((s) => !s.modes || s.modes.includes(mode) || s.id === section).map((s) => ({ id: s.id as Section | '', label: s.label, icon: s.icon }));
+  const projectTools = mode === 'projects' && TASK_SECTIONS.includes(section);
+
   return (
     <div>
       <PageHeader
         title="Project management"
-        description="Plan and run the work: tasks on a Kanban board, milestones and the programme, risks and issues, meetings and their actions, and who is carrying what."
-        eyebrow={<Badge tone="brand">Module 0</Badge>}
+        description={meta.hint}
+        eyebrow={<Badge tone="brand"><span className="inline-block size-2 rounded-full" style={{ backgroundColor: meta.accent }} /> {meta.label}</Badge>}
         actions={
           <>
-            <Select value={projectId} onChange={(e) => setProject(e.target.value)} className="w-64" aria-label="Project">
-              <option value="">All projects</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
-            </Select>
-            {section !== 'estimates' && <Button icon={Plus} disabled={!projects.length} onClick={() => setAdding(true)}>New task</Button>}
+          <NotificationBell />
+          {projectTools && (
+            <>
+              <Select value={projectId} onChange={(e) => setProject(e.target.value)} className="w-64" aria-label="Project">
+                <option value="">All projects</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
+              </Select>
+              <Button icon={Plus} disabled={!projects.length} onClick={() => setAdding(true)}>New task</Button>
+            </>
+          )}
           </>
         }
       />
-      <Tabs<Section | ''>
-        value={section}
-        onChange={setSection}
-        tabs={[
-          { id: '', label: 'Overview', icon: LayoutDashboard },
-          { id: 'board', label: 'Board', icon: KanbanSquare },
-          { id: 'tasks', label: 'Tasks', icon: ListTodo },
-          { id: 'schedule', label: 'Schedule', icon: GanttChart },
-          { id: 'milestones', label: 'Milestones', icon: Flag },
-          { id: 'risks', label: 'Risks & issues', icon: ShieldAlert },
-          { id: 'meetings', label: 'Meetings', icon: CalendarDays },
-          { id: 'workload', label: 'Workload', icon: Users },
-          ...(COMMERCIAL.includes(me.user.role)
-            ? [
-                { id: 'earned-value' as Section, label: 'Earned value', icon: Gauge },
-                { id: 'estimates' as Section, label: 'Estimates & baselines', icon: Calculator },
-              ]
-            : []),
-        ]}
-      />
+      <div className="mb-4 h-0.5 rounded-full" style={{ backgroundColor: meta.accent }} aria-hidden />
+      <Tabs<Section | ''> value={section} onChange={setSection} tabs={tabs} />
       {section === '' && <Overview ctx={ctx} onSection={go} />}
       {section === 'board' && <Board ctx={ctx} />}
       {section === 'tasks' && <Tasks ctx={ctx} />}
@@ -88,6 +104,18 @@ export function ProjectManagement({ me }: { me: Me }) {
       {section === 'workload' && <Workload ctx={ctx} />}
       {section === 'earned-value' && <EarnedValue ctx={ctx} onProject={setProject} />}
       {section === 'estimates' && <Pipeline me={me} />}
+      {section === 'setup' && <WorkSetup me={me} />}
+      {section === 'jobs' && <Jobs me={me} phase={MODE_PHASES[mode]} />}
+      {section === 'approvals' && <Approvals />}
+      {section === 'client-pos' && <ClientPos me={me} />}
+      {section === 'workpack' && <WorkPack me={me} />}
+      {section === 'ppm' && <PpmBoard me={me} />}
+      {section === 'crews' && <Crews me={me} />}
+      {section === 'planning-report' && <PlanningReport />}
+      {section === 'time-imports' && <TimeImports me={me} />}
+      {section === 'transmittals' && <Transmittals me={me} />}
+      {section === 'remittance' && <Remittance me={me} />}
+      {section === 'work-reports' && <WorkReports />}
       <TaskPanel ctx={ctx} id={taskId} onClose={() => setTaskId(null)} />
       <NewTaskDialog ctx={ctx} open={adding} onClose={() => setAdding(false)} />
     </div>

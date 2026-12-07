@@ -14,7 +14,7 @@ import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, Roles } from '../auth/decorators';
+import { CurrentUser, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 
@@ -54,6 +54,7 @@ export class ProjectsController {
   constructor(private readonly db: DatabaseService) {}
 
   @Get()
+  @Permission('projects.view')
   list(@CurrentUser() principal: Principal) {
     return this.db.forTenant(principal.tenantId, (tx) =>
       tx.select().from(schema.projects).orderBy(asc(schema.projects.code)),
@@ -61,7 +62,7 @@ export class ProjectsController {
   }
 
   @Post()
-  @Roles('owner', 'admin', 'project_manager')
+  @Permission('projects.manage')
   async create(
     @CurrentUser() principal: Principal,
     @Body(new ZodBodyPipe(CreateProjectBody)) body: CreateProjectBody,
@@ -95,7 +96,7 @@ export class ProjectsController {
   }
 
   @Patch(':id')
-  @Roles('owner', 'admin', 'project_manager')
+  @Permission('projects.manage')
   async update(
     @CurrentUser() principal: Principal,
     @Param('id', ParseUUIDPipe) id: string,

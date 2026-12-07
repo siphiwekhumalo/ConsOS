@@ -16,7 +16,7 @@ import { and, asc, desc, eq, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type OpportunityStage, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -98,7 +98,6 @@ export const oppLabel = (n: number) => `OPP-${String(n).padStart(4, '0')}`;
 /** Clients, contacts, the opportunity / tender pipeline, and activities. */
 @Controller('crm')
 @RequiresModule('mod_crm')
-@Roles(...COMMERCIAL)
 export class CrmController {
   constructor(
     private readonly db: DatabaseService,
@@ -108,6 +107,7 @@ export class CrmController {
   // ================================================================ dashboard
 
   @Get('dashboard')
+  @Permission('crm.view')
   dashboard(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [opps, followUps] = await Promise.all([
@@ -134,6 +134,7 @@ export class CrmController {
   // ================================================================ accounts
 
   @Get('accounts')
+  @Permission('crm.view')
   accounts(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [rows, opps, contacts, last] = await Promise.all([
@@ -156,11 +157,13 @@ export class CrmController {
   }
 
   @Get('accounts/:id')
+  @Permission('crm.view')
   account(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadAccount(tx, id));
   }
 
   @Post('accounts')
+  @Permission('crm.edit')
   async addAccount(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(AccountBody)) body: z.infer<typeof AccountBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -174,6 +177,7 @@ export class CrmController {
   }
 
   @Patch('accounts/:id')
+  @Permission('crm.edit')
   async updateAccount(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(AccountBody.partial())) body: Partial<z.infer<typeof AccountBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -190,6 +194,7 @@ export class CrmController {
   // ================================================================ contacts
 
   @Post('accounts/:id/contacts')
+  @Permission('crm.edit')
   async addContact(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(ContactBody)) body: z.infer<typeof ContactBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -204,6 +209,7 @@ export class CrmController {
   }
 
   @Patch('contacts/:contactId')
+  @Permission('crm.edit')
   async updateContact(@CurrentUser() p: Principal, @Param('contactId', ParseUUIDPipe) contactId: string, @Body(new ZodBodyPipe(ContactBody.partial())) body: Partial<z.infer<typeof ContactBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -221,6 +227,7 @@ export class CrmController {
   }
 
   @Delete('contacts/:contactId')
+  @Permission('crm.edit')
   async removeContact(@CurrentUser() p: Principal, @Param('contactId', ParseUUIDPipe) contactId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -237,6 +244,7 @@ export class CrmController {
   // ================================================================ opportunities
 
   @Get('opportunities')
+  @Permission('crm.view')
   opportunities(@CurrentUser() p: Principal, @Query('stage') stage?: string) {
     const stages = schema.opportunityStage.enumValues as readonly string[];
     if (stage && !stages.includes(stage)) throw new BadRequestException('Unknown stage');
@@ -255,11 +263,13 @@ export class CrmController {
   }
 
   @Get('opportunities/:id')
+  @Permission('crm.view')
   opportunity(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadOpp(tx, id));
   }
 
   @Post('opportunities')
+  @Permission('crm.edit')
   async addOpp(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(OppBody)) body: z.infer<typeof OppBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -288,6 +298,7 @@ export class CrmController {
   }
 
   @Patch('opportunities/:id')
+  @Permission('crm.edit')
   async updateOpp(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(OppPatch)) body: z.infer<typeof OppPatch>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -311,6 +322,7 @@ export class CrmController {
   /** Move through the pipeline. Won needs the awarded value; lost and no-bid need the reason. */
   @Post('opportunities/:id/transition')
   @HttpCode(200)
+  @Permission('crm.edit')
   async transition(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Transition)) body: z.infer<typeof Transition>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -348,6 +360,7 @@ export class CrmController {
   /** Link a won tender to the project it became. */
   @Post('opportunities/:id/project')
   @HttpCode(200)
+  @Permission('crm.edit')
   async linkProject(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(z.object({ projectId: z.string().uuid() }))) body: { projectId: string }) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -368,6 +381,7 @@ export class CrmController {
    */
   @Post('opportunities/:id/estimate')
   @HttpCode(200)
+  @Permission('crm.edit')
   async startEstimate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -400,6 +414,7 @@ export class CrmController {
   // ================================================================ activities
 
   @Get('activities')
+  @Permission('crm.view')
   activities(@CurrentUser() p: Principal, @Query('customerId') customerId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (
@@ -416,6 +431,7 @@ export class CrmController {
   }
 
   @Post('activities')
+  @Permission('crm.edit')
   async addActivity(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(ActivityBody)) body: z.infer<typeof ActivityBody>) {
     if (body.occurredOn > today()) throw new BadRequestException('Log activities that have happened; use the follow-up date for what comes next');
     try {
@@ -430,6 +446,7 @@ export class CrmController {
 
   @Post('activities/:id/done')
   @HttpCode(200)
+  @Permission('crm.edit')
   async followUpDone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [a] = await tx.update(A).set({ followUpDone: true }).where(and(eq(A.id, id), isNotNull(A.followUpOn))).returning();

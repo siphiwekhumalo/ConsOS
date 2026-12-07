@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -60,7 +60,6 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 @Controller('procurement/subcontracts')
 @RequiresModule('mod_procurement')
-@Roles(...BUYERS)
 export class SubcontractsController {
   constructor(
     private readonly db: DatabaseService,
@@ -68,6 +67,7 @@ export class SubcontractsController {
   ) {}
 
   @Get()
+  @Permission('subcontracts.view')
   list(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
@@ -85,11 +85,13 @@ export class SubcontractsController {
   }
 
   @Get(':id')
+  @Permission('subcontracts.view')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
 
   @Post()
+  @Permission('subcontracts.edit')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(SubcontractBody)) body: z.infer<typeof SubcontractBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -106,6 +108,7 @@ export class SubcontractsController {
   }
 
   @Patch(':id')
+  @Permission('subcontracts.edit')
   async update(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(SubcontractBody.partial())) body: Partial<z.infer<typeof SubcontractBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -121,6 +124,7 @@ export class SubcontractsController {
 
   @Post(':id/transition')
   @HttpCode(200)
+  @Permission('subcontracts.edit')
   async transition(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Transition)) body: z.infer<typeof Transition>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -138,6 +142,7 @@ export class SubcontractsController {
   // ================================================================ certificates
 
   @Post(':id/certificates')
+  @Permission('subcontracts.edit')
   async addCertificate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(CertBody)) body: z.infer<typeof CertBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -158,6 +163,7 @@ export class SubcontractsController {
   }
 
   @Patch(':id/certificates/:certId')
+  @Permission('subcontracts.edit')
   async updateCertificate(
     @CurrentUser() p: Principal,
     @Param('id', ParseUUIDPipe) id: string,
@@ -181,6 +187,7 @@ export class SubcontractsController {
   }
 
   @Delete(':id/certificates/:certId')
+  @Permission('subcontracts.edit')
   async removeCertificate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Param('certId', ParseUUIDPipe) certId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -201,6 +208,7 @@ export class SubcontractsController {
    */
   @Post(':id/certificates/:certId/certify')
   @HttpCode(200)
+  @Permission('subcontracts.certify')
   async certify(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Param('certId', ParseUUIDPipe) certId: string, @Body(new ZodBodyPipe(Certify)) body: z.infer<typeof Certify>) {
     if (!CERTIFIERS.includes(p.role)) throw new ForbiddenException('Only finance or an administrator can certify payments');
     try {

@@ -12,11 +12,17 @@ export const Public = () => SetMetadata(IS_PUBLIC, true);
 /** Require the caller's tenant to have this module active (checked server-side on each request). */
 export const RequiresModule = (moduleId: ModuleId) => SetMetadata(REQUIRED_MODULE, moduleId);
 
-/** Require one of these roles. */
-export const Roles = (...roles: UserRole[]) => SetMetadata(REQUIRED_ROLES, roles);
+export const REQUIRED_PERMISSION = 'auth:requiredPermission';
 
-/** Every role, client accounts included: only for routes a client must reach (who am I, keep me signed in). */
-export const EVERYONE: UserRole[] = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance', 'viewer', 'client'];
+/**
+ * Require this permission (see permissions.ts). Every authenticated route has
+ * one; ANY_USER ('*') is for routes every signed-in user needs, clients included.
+ * On a method it overrides the controller's.
+ */
+export const Permission = (key: string) => SetMetadata(REQUIRED_PERMISSION, key);
+
+/** @deprecated Roles are configurable now: use @Permission. Kept so old metadata reads still compile. */
+export const Roles = (...roles: UserRole[]) => SetMetadata(REQUIRED_ROLES, roles);
 
 export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext): Principal => {
   const req = ctx.switchToHttp().getRequest<{ principal?: Principal }>();

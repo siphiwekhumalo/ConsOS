@@ -48,4 +48,8 @@ export type {
   PmMilestone,
   PmRisk,
   PmChecklistItem,
+  PmJob,
+  PmScaffold,
+  PmClientPo,
+  PmJccLine,
 } from './schema';

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { ledgerError } from '../ledger/ledger.service';
@@ -49,17 +49,17 @@ const TakeoffLine = z.object({ rateItemId: z.string().uuid(), location: z.string
  */
 @Controller('estimating')
 @RequiresModule('mod_estimating')
-@Roles(...COMMERCIAL)
 export class EstimatingController {
   constructor(private readonly db: DatabaseService) {}
 
   @Get('settings')
+  @Permission('estimating.view')
   settings(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadSettings(tx));
   }
 
   @Patch('settings')
-  @Roles(...MANAGERS)
+  @Permission('estimating.settings')
   async updateSettings(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(SettingsBody)) body: z.infer<typeof SettingsBody>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       await tx.insert(ES).values({ tenantId: p.tenantId, regionLoadings: DEFAULT_LOADINGS, ...body }).onConflictDoUpdate({ target: ES.tenantId, set: { ...body, updatedAt: new Date() } });
@@ -70,6 +70,7 @@ export class EstimatingController {
 
   /** The library with each rate built up for a region. */
   @Get('rates')
+  @Permission('estimating.view')
   rates(@CurrentUser() p: Principal, @Query('region') region?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [settings, items, used] = await Promise.all([
@@ -83,6 +84,7 @@ export class EstimatingController {
   }
 
   @Post('rates')
+  @Permission('estimating.edit')
   async addRate(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(RateBody)) body: z.infer<typeof RateBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -96,6 +98,7 @@ export class EstimatingController {
   }
 
   @Patch('rates/:id')
+  @Permission('estimating.edit')
   async updateRate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(RateBody.partial())) body: Partial<z.infer<typeof RateBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -110,6 +113,7 @@ export class EstimatingController {
   }
 
   @Delete('rates/:id')
+  @Permission('estimating.edit')
   async deleteRate(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [used] = await tx.select({ n: sql<number>`count(*)::int` }).from(TL).where(eq(TL.rateItemId, id));
@@ -124,6 +128,7 @@ export class EstimatingController {
   // ================================================================ takeoffs
 
   @Get('takeoffs')
+  @Permission('estimating.view')
   takeoffs(@CurrentUser() p: Principal, @Query('estimateId') estimateId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
@@ -142,11 +147,13 @@ export class EstimatingController {
   }
 
   @Get('takeoffs/:id')
+  @Permission('estimating.view')
   takeoff(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.loadTakeoff(tx, id));
   }
 
   @Post('takeoffs')
+  @Permission('estimating.edit')
   async addTakeoff(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(TakeoffBody)) body: z.infer<typeof TakeoffBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -160,6 +167,7 @@ export class EstimatingController {
   }
 
   @Post('takeoffs/:id/lines')
+  @Permission('estimating.edit')
   async addLine(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(TakeoffLine)) body: z.infer<typeof TakeoffLine>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -172,6 +180,7 @@ export class EstimatingController {
   }
 
   @Delete('takeoffs/:id/lines/:lineId')
+  @Permission('estimating.edit')
   async removeLine(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Param('lineId', ParseUUIDPipe) lineId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -189,6 +198,7 @@ export class EstimatingController {
    * takeoff is then frozen. Only while the estimate is still being worked on.
    */
   @Post('takeoffs/:id/price')
+  @Permission('estimating.edit')
   async price(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

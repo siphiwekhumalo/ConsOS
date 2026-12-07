@@ -17,7 +17,7 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole, type Valuation, type Variation } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { cvr, money, timeBarDaysLeft, valuationFigures } from './calc';
@@ -99,7 +99,6 @@ const pgCode = (err: unknown) => (err as { cause?: { code?: string }; code?: str
  */
 @Controller()
 @RequiresModule('mod_finance')
-@Roles(...READERS)
 export class ControlsController {
   constructor(private readonly db: DatabaseService) {}
 
@@ -107,12 +106,14 @@ export class ControlsController {
 
   /** Everything the project's Controls tab needs, in one call. */
   @Get('projects/:projectId/controls')
+  @Permission('controls.view')
   get(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, projectId));
   }
 
   /** Portfolio CVR: one summary row per project. */
   @Get('controls/portfolio')
+  @Permission('controls.view')
   portfolio(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const projects = await tx.select().from(P).orderBy(asc(P.code));
@@ -170,6 +171,7 @@ export class ControlsController {
   // ================================================================ cost codes
 
   @Post('projects/:projectId/cost-codes')
+  @Permission('controls.edit')
   addCostCode(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(new ZodBodyPipe(CostCodeBody)) body: z.infer<typeof CostCodeBody>) {
     this.requireRole(p, EDITORS);
     return this.mutate(p, projectId, async (tx) => {
@@ -179,6 +181,7 @@ export class ControlsController {
   }
 
   @Patch('projects/:projectId/cost-codes/:id')
+  @Permission('controls.edit')
   updateCostCode(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -200,6 +203,7 @@ export class ControlsController {
   }
 
   @Delete('projects/:projectId/cost-codes/:id')
+  @Permission('controls.edit')
   removeCostCode(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Param('id', ParseUUIDPipe) id: string) {
     this.requireRole(p, EDITORS);
     return this.mutate(p, projectId, async (tx) => {
@@ -215,6 +219,7 @@ export class ControlsController {
    */
   @Post('projects/:projectId/cost-codes/from-baseline')
   @HttpCode(200)
+  @Permission('controls.edit')
   fromBaseline(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
     this.requireRole(p, EDITORS);
     return this.mutate(p, projectId, async (tx) => {
@@ -241,6 +246,7 @@ export class ControlsController {
   // ================================================================ costs
 
   @Post('projects/:projectId/costs')
+  @Permission('controls.edit')
   addCost(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(new ZodBodyPipe(CostBody)) body: z.infer<typeof CostBody>) {
     this.requireRole(p, EDITORS);
     return this.mutate(p, projectId, async (tx) => {
@@ -252,6 +258,7 @@ export class ControlsController {
   /** Costs are never edited or deleted: a correction is a reversing entry. */
   @Post('projects/:projectId/costs/:id/reverse')
   @HttpCode(200)
+  @Permission('controls.edit')
   reverseCost(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -286,6 +293,7 @@ export class ControlsController {
   // ================================================================ variations
 
   @Post('projects/:projectId/variations')
+  @Permission('controls.edit')
   addVariation(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(new ZodBodyPipe(VariationBody)) body: z.infer<typeof VariationBody>) {
     this.requireRole(p, EDITORS);
     return this.mutate(p, projectId, async (tx) => {
@@ -295,6 +303,7 @@ export class ControlsController {
   }
 
   @Patch('projects/:projectId/variations/:id')
+  @Permission('controls.edit')
   updateVariation(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -312,6 +321,7 @@ export class ControlsController {
 
   @Post('projects/:projectId/variations/:id/transition')
   @HttpCode(200)
+  @Permission('controls.edit')
   transitionVariation(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -356,6 +366,7 @@ export class ControlsController {
   // ================================================================ valuations
 
   @Post('projects/:projectId/valuations')
+  @Permission('controls.edit')
   addValuation(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string, @Body(new ZodBodyPipe(ValuationBody)) body: z.infer<typeof ValuationBody>) {
     this.requireRole(p, EDITORS);
     return this.mutate(p, projectId, async (tx) => {
@@ -398,6 +409,7 @@ export class ControlsController {
   }
 
   @Patch('projects/:projectId/valuations/:id')
+  @Permission('controls.edit')
   updateValuation(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,
@@ -417,6 +429,7 @@ export class ControlsController {
 
   @Post('projects/:projectId/valuations/:id/transition')
   @HttpCode(200)
+  @Permission('controls.edit')
   transitionValuation(
     @CurrentUser() p: Principal,
     @Param('projectId', ParseUUIDPipe) projectId: string,

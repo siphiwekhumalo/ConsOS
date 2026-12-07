@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { money } from './calc';
@@ -34,7 +34,6 @@ const PaymentBody = z.object({
  */
 @Controller('finance/payments')
 @RequiresModule('mod_finance')
-@Roles(...LEDGER_ROLES)
 export class PaymentsController {
   constructor(
     private readonly db: DatabaseService,
@@ -42,6 +41,7 @@ export class PaymentsController {
   ) {}
 
   @Get()
+  @Permission('finance.view')
   list(@CurrentUser() p: Principal, @Query('direction') direction?: string) {
     if (direction && direction !== 'in' && direction !== 'out') throw new BadRequestException('direction is in or out');
     return this.db.forTenant(p.tenantId, async (tx) => {
@@ -64,6 +64,7 @@ export class PaymentsController {
   }
 
   @Post()
+  @Permission('finance.payments')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(PaymentBody)) body: z.infer<typeof PaymentBody>) {
     const ids = body.allocations.map((a) => a.invoiceId);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Allocate to each invoice once');

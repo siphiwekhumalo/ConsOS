@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -78,7 +78,6 @@ const docLabel = (n: number) => `ST-${String(n).padStart(5, '0')}`;
 
 @Controller('inventory')
 @RequiresModule('mod_procurement')
-@Roles(...STORES)
 export class InventoryController {
   constructor(
     private readonly db: DatabaseService,
@@ -88,6 +87,7 @@ export class InventoryController {
   // ================================================================ items & stores
 
   @Get('items')
+  @Permission('inventory.view')
   items(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [items, totals] = await Promise.all([
@@ -102,7 +102,7 @@ export class InventoryController {
   }
 
   @Post('items')
-  @Roles(...MANAGERS)
+  @Permission('inventory.manage')
   async addItem(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(ItemBody)) body: z.infer<typeof ItemBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -116,7 +116,7 @@ export class InventoryController {
   }
 
   @Patch('items/:id')
-  @Roles(...MANAGERS)
+  @Permission('inventory.manage')
   async updateItem(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(ItemBody.omit({ sku: true }).partial())) body: Partial<z.infer<typeof ItemBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -131,6 +131,7 @@ export class InventoryController {
   }
 
   @Get('stores')
+  @Permission('inventory.view')
   stores(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [stores, totals] = await Promise.all([
@@ -142,7 +143,7 @@ export class InventoryController {
   }
 
   @Post('stores')
-  @Roles(...MANAGERS)
+  @Permission('inventory.manage')
   async addStore(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(StoreBody)) body: z.infer<typeof StoreBody>) {
     if (body.kind === 'site' && !body.projectId) throw new BadRequestException('A site store belongs to a project');
     try {
@@ -157,7 +158,7 @@ export class InventoryController {
   }
 
   @Post('stores/:id/close')
-  @Roles(...MANAGERS)
+  @Permission('inventory.manage')
   async closeStore(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [left] = await tx.select({ n: sql<number>`count(*)::int` }).from(BAL).where(and(eq(BAL.storeId, id), sql`${BAL.quantity} > 0`));
@@ -172,6 +173,7 @@ export class InventoryController {
   // ================================================================ balances & movements
 
   @Get('balances')
+  @Permission('inventory.view')
   balances(@CurrentUser() p: Principal, @Query('storeId') storeId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (
@@ -187,6 +189,7 @@ export class InventoryController {
   }
 
   @Get('movements')
+  @Permission('inventory.view')
   movements(@CurrentUser() p: Principal, @Query('itemId') itemId?: string, @Query('storeId') storeId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (
@@ -207,17 +210,20 @@ export class InventoryController {
 
   /** Issue to a project cost code: costs the project at average cost, Dr materials / Cr inventory. */
   @Post('issues')
+  @Permission('inventory.move')
   issue(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(IssueBody)) body: z.infer<typeof IssueBody>) {
     return this.projectMovement(p, body, 'issue');
   }
 
   /** Unused stock back from site into a store, at the store's current average cost. */
   @Post('returns')
+  @Permission('inventory.move')
   returnStock(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(IssueBody)) body: z.infer<typeof IssueBody>) {
     return this.projectMovement(p, body, 'return');
   }
 
   @Post('transfers')
+  @Permission('inventory.move')
   async transfer(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(TransferBody)) body: z.infer<typeof TransferBody>) {
     if (body.fromStoreId === body.toStoreId) throw new BadRequestException('Choose two different stores');
     if (body.movedOn > today()) throw new BadRequestException('Stock movements cannot be dated in the future');
@@ -246,7 +252,7 @@ export class InventoryController {
    * entry: opening stock is brought into the books with a manual journal.
    */
   @Post('opening')
-  @Roles('owner', 'admin', 'finance')
+  @Permission('inventory.opening')
   async opening(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(OpeningBody)) body: z.infer<typeof OpeningBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -262,7 +268,7 @@ export class InventoryController {
 
   /** Stocktake: record what was counted; the differences post as adjustments (Dr/Cr stock losses). */
   @Post('counts')
-  @Roles(...MANAGERS)
+  @Permission('inventory.manage')
   async count(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(CountBody)) body: z.infer<typeof CountBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -296,6 +302,7 @@ export class InventoryController {
   // ================================================================ reports
 
   @Get('reports/reorder')
+  @Permission('inventory.view')
   reorder(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [items, totals] = await Promise.all([
@@ -307,6 +314,7 @@ export class InventoryController {
   }
 
   @Get('reports/valuation')
+  @Permission('inventory.view')
   valuation(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx

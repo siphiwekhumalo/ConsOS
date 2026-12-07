@@ -15,7 +15,7 @@ import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { appendAudit, schema, type Tx, type UserRole } from '@constructos/db';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -96,7 +96,6 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString
 /** Plant & equipment register, site allocation, usage charged to projects, and maintenance. */
 @Controller('plant')
 @RequiresModule('mod_fleet')
-@Roles(...READERS)
 export class PlantController {
   constructor(
     private readonly db: DatabaseService,
@@ -106,6 +105,7 @@ export class PlantController {
   // ================================================================ register
 
   @Get('assets')
+  @Permission('plant.view')
   list(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const assets = await tx.select({ a: AS, projectCode: P.code }).from(AS).leftJoin(P, eq(P.id, AS.currentProjectId)).orderBy(asc(AS.assetNo));
@@ -133,12 +133,13 @@ export class PlantController {
   }
 
   @Get('assets/:id')
+  @Permission('plant.view')
   get(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.load(tx, id));
   }
 
   @Post('assets')
-  @Roles(...MANAGERS)
+  @Permission('plant.manage')
   async create(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(AssetBody)) body: z.infer<typeof AssetBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -152,7 +153,7 @@ export class PlantController {
   }
 
   @Patch('assets/:id')
-  @Roles(...MANAGERS)
+  @Permission('plant.manage')
   async update(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(AssetBody.partial())) body: Partial<z.infer<typeof AssetBody>>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -172,7 +173,7 @@ export class PlantController {
   /** Send to a project site, or back to the yard (projectId null). */
   @Post('assets/:id/move')
   @HttpCode(200)
-  @Roles(...MANAGERS, 'site_foreman')
+  @Permission('plant.operate')
   async move(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Move)) body: z.infer<typeof Move>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -196,7 +197,7 @@ export class PlantController {
 
   @Post('assets/:id/meter')
   @HttpCode(200)
-  @Roles(...MANAGERS, 'site_foreman')
+  @Permission('plant.operate')
   async reading(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Reading)) body: z.infer<typeof Reading>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -215,7 +216,7 @@ export class PlantController {
    */
   @Post('assets/:id/usage')
   @HttpCode(200)
-  @Roles(...MANAGERS, 'site_foreman')
+  @Permission('plant.operate')
   async usage(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Usage)) body: z.infer<typeof Usage>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -270,7 +271,7 @@ export class PlantController {
 
   @Post('assets/:id/dispose')
   @HttpCode(200)
-  @Roles('owner', 'admin')
+  @Permission('plant.dispose')
   async dispose(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Dispose)) body: z.infer<typeof Dispose>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -288,6 +289,7 @@ export class PlantController {
 
   /** Cost codes to charge usage to (codes and descriptions only, no financials). */
   @Get('projects/:projectId/cost-codes')
+  @Permission('plant.view')
   costCodes(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
     const CC = schema.costCodes;
     return this.db.forTenant(p.tenantId, (tx) =>
@@ -298,7 +300,7 @@ export class PlantController {
   // ================================================================ maintenance
 
   @Post('assets/:id/plans')
-  @Roles(...MANAGERS)
+  @Permission('plant.manage')
   async addPlan(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(PlanBody)) body: z.infer<typeof PlanBody>) {
     if (!body.intervalMeter && !body.intervalDays) throw new BadRequestException('Give a meter interval, a day interval, or both');
     try {
@@ -315,7 +317,7 @@ export class PlantController {
   }
 
   @Patch('plans/:planId')
-  @Roles(...MANAGERS)
+  @Permission('plant.manage')
   async updatePlan(@CurrentUser() p: Principal, @Param('planId', ParseUUIDPipe) planId: string, @Body(new ZodBodyPipe(PlanBody.partial().extend({ isActive: z.boolean().optional() }))) body: Partial<z.infer<typeof PlanBody>> & { isActive?: boolean }) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -330,6 +332,7 @@ export class PlantController {
   }
 
   @Get('work-orders')
+  @Permission('plant.view')
   workOrders(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (await tx.select({ w: WO, assetNo: AS.assetNo, assetName: AS.name }).from(WO).innerJoin(AS, eq(AS.id, WO.assetId)).orderBy(desc(WO.woNo)).limit(300))
@@ -339,7 +342,7 @@ export class PlantController {
 
   /** Report a breakdown or schedule a service. A breakdown takes the asset out of use. */
   @Post('assets/:id/work-orders')
-  @Roles(...MANAGERS, 'site_foreman')
+  @Permission('plant.operate')
   async addWorkOrder(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(WorkOrderBody)) body: z.infer<typeof WorkOrderBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -357,7 +360,7 @@ export class PlantController {
 
   @Post('work-orders/:woId/start')
   @HttpCode(200)
-  @Roles(...MANAGERS, 'site_foreman')
+  @Permission('plant.operate')
   async start(@CurrentUser() p: Principal, @Param('woId', ParseUUIDPipe) woId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -376,7 +379,7 @@ export class PlantController {
   /** Complete: records the work and cost, resets the plan it services, and returns the asset to the yard. */
   @Post('work-orders/:woId/complete')
   @HttpCode(200)
-  @Roles(...MANAGERS, 'site_foreman')
+  @Permission('plant.operate')
   async complete(@CurrentUser() p: Principal, @Param('woId', ParseUUIDPipe) woId: string, @Body(new ZodBodyPipe(Complete)) body: z.infer<typeof Complete>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -404,7 +407,7 @@ export class PlantController {
 
   @Post('work-orders/:woId/cancel')
   @HttpCode(200)
-  @Roles(...MANAGERS)
+  @Permission('plant.manage')
   async cancel(@CurrentUser() p: Principal, @Param('woId', ParseUUIDPipe) woId: string) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {

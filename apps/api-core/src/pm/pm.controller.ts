@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { appendAudit, schema, type PmTask, type Tx, type UserRole } from '@constructos/db';
 import { Decimal } from '@constructos/dsl-parser';
 import { DatabaseService } from '../database/database.module';
-import { CurrentUser, RequiresModule, Roles } from '../auth/decorators';
+import { CurrentUser, RequiresModule, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
@@ -100,7 +100,6 @@ type TaskRow = PmTask & { projectCode: string; projectName: string; assigneeName
  */
 @Controller('pm')
 @RequiresModule('mod_commercial')
-@Roles(...PM_ROLES)
 export class PmController {
   constructor(
     private readonly db: DatabaseService,
@@ -111,6 +110,7 @@ export class PmController {
 
   /** Who work can be assigned to. */
   @Get('people')
+  @Permission('pm.view')
   people(@CurrentUser() p: Principal) {
     return this.db.forTenant(p.tenantId, (tx) =>
       tx.select({ id: U.id, fullName: U.fullName, role: U.role }).from(U).where(eq(U.isActive, true)).orderBy(asc(U.fullName)),
@@ -120,6 +120,7 @@ export class PmController {
   // ================================================================ tasks
 
   @Get('tasks')
+  @Permission('pm.view')
   tasks(@CurrentUser() p: Principal, @Query('projectId') projectId?: string, @Query('assigneeId') assigneeId?: string, @Query('mine') mine?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await this.loadTasks(tx, and(projectId ? eq(T.projectId, projectId) : undefined, assigneeId ? eq(T.assigneeId, assigneeId) : undefined, mine === 'true' ? eq(T.assigneeId, p.userId) : undefined));
@@ -128,11 +129,13 @@ export class PmController {
   }
 
   @Get('tasks/:id')
+  @Permission('pm.view')
   task(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) => this.detail(tx, id));
   }
 
   @Post('tasks')
+  @Permission('pm.edit')
   async addTask(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(NewTask)) body: z.infer<typeof NewTask>) {
     try {
       this.budgetGuard(p, body);
@@ -154,6 +157,7 @@ export class PmController {
   }
 
   @Patch('tasks/:id')
+  @Permission('pm.edit')
   async updateTask(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(TaskFields.partial())) body: Partial<z.infer<typeof TaskFields>>) {
     try {
       this.budgetGuard(p, body);
@@ -172,6 +176,7 @@ export class PmController {
 
   /** Drag on the board: a new column and a place between two cards. */
   @Post('tasks/:id/move')
+  @Permission('pm.edit')
   async move(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Move)) body: z.infer<typeof Move>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const t = await this.mayWork(tx, p, id);
@@ -199,6 +204,7 @@ export class PmController {
 
   /** Measure progress: percent complete as of a date. Kept as history for earned value. */
   @Post('tasks/:id/progress')
+  @Permission('pm.edit')
   async progress(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Progress)) body: z.infer<typeof Progress>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -218,7 +224,7 @@ export class PmController {
   }
 
   @Delete('tasks/:id')
-  @Roles(...MANAGERS)
+  @Permission('pm.manage')
   async deleteTask(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [t] = await tx.select().from(T).where(eq(T.id, id));
@@ -232,6 +238,7 @@ export class PmController {
   }
 
   @Post('tasks/:id/comments')
+  @Permission('pm.edit')
   async comment(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(Comment)) body: z.infer<typeof Comment>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [t] = await tx.select({ id: T.id }).from(T).where(eq(T.id, id));
@@ -244,6 +251,7 @@ export class PmController {
   // ================================================================ milestones
 
   @Get('milestones')
+  @Permission('pm.view')
   milestones(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [ms, tasks] = await Promise.all([
@@ -260,7 +268,7 @@ export class PmController {
   }
 
   @Post('milestones')
-  @Roles(...MANAGERS)
+  @Permission('pm.manage')
   async addMilestone(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(MilestoneBody)) body: z.infer<typeof MilestoneBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -274,7 +282,7 @@ export class PmController {
   }
 
   @Patch('milestones/:id')
-  @Roles(...MANAGERS)
+  @Permission('pm.manage')
   async updateMilestone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(MilestoneBody.omit({ projectId: true }).partial())) body: Partial<z.infer<typeof MilestoneBody>>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [m] = await tx.update(M).set(body).where(eq(M.id, id)).returning();
@@ -286,7 +294,7 @@ export class PmController {
 
   /** Sign a milestone off. Its tasks must all be done. */
   @Post('milestones/:id/complete')
-  @Roles(...MANAGERS)
+  @Permission('pm.manage')
   async completeMilestone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(z.object({ completedOn: isoDate }))) body: { completedOn: string }) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const open = await tx.select({ taskNo: T.taskNo }).from(T).where(and(eq(T.milestoneId, id), sql`${T.status} <> 'done'`));
@@ -299,7 +307,7 @@ export class PmController {
   }
 
   @Delete('milestones/:id')
-  @Roles(...MANAGERS)
+  @Permission('pm.manage')
   async deleteMilestone(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [m] = await tx.delete(M).where(eq(M.id, id)).returning();
@@ -312,6 +320,7 @@ export class PmController {
   // ================================================================ risks and issues
 
   @Get('risks')
+  @Permission('pm.view')
   risks(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const rows = await tx
@@ -327,6 +336,7 @@ export class PmController {
   }
 
   @Post('risks')
+  @Permission('pm.edit')
   async addRisk(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(RiskBody)) body: z.infer<typeof RiskBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -341,6 +351,7 @@ export class PmController {
   }
 
   @Patch('risks/:id')
+  @Permission('pm.edit')
   async updateRisk(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(RiskUpdate)) body: z.infer<typeof RiskUpdate>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -359,6 +370,7 @@ export class PmController {
   // ================================================================ meetings
 
   @Get('meetings')
+  @Permission('pm.view')
   meetings(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [rows, actions] = await Promise.all([
@@ -373,6 +385,7 @@ export class PmController {
   }
 
   @Get('meetings/:id')
+  @Permission('pm.view')
   meeting(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [row] = await tx.select({ m: MT, projectCode: P.code }).from(MT).innerJoin(P, eq(P.id, MT.projectId)).where(eq(MT.id, id));
@@ -384,6 +397,7 @@ export class PmController {
 
   /** Minutes, with each action item created as a task on the board. */
   @Post('meetings')
+  @Permission('pm.edit')
   async addMeeting(@CurrentUser() p: Principal, @Body(new ZodBodyPipe(MeetingBody)) body: z.infer<typeof MeetingBody>) {
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
@@ -419,6 +433,7 @@ export class PmController {
   }
 
   @Patch('meetings/:id')
+  @Permission('pm.edit')
   async updateMeeting(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string, @Body(new ZodBodyPipe(MeetingBody.omit({ projectId: true, actions: true }).partial())) body: Partial<z.infer<typeof MeetingBody>>) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const [m] = await tx.update(MT).set(body).where(eq(MT.id, id)).returning();
@@ -431,6 +446,7 @@ export class PmController {
 
   /** The project's cost codes, for linking tasks to the budget. */
   @Get('projects/:id/cost-codes')
+  @Permission('pm.view')
   costCodes(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
     return this.db.forTenant(p.tenantId, (tx) =>
       tx.select({ id: CC.id, code: CC.code, description: CC.description, budget: CC.budget }).from(CC).where(eq(CC.projectId, id)).orderBy(asc(CC.code)),
@@ -439,7 +455,7 @@ export class PmController {
 
   /** Planned value, earned value and actual cost for one project, as of a date (default today). */
   @Get('earned-value')
-  @Roles(...COMMERCIAL)
+  @Permission('pm.earned_value')
   earnedValue(@CurrentUser() p: Principal, @Query('projectId') projectId?: string, @Query('asOf') asOfParam?: string) {
     if (!projectId || !z.string().uuid().safeParse(projectId).success) throw new BadRequestException('Choose a project');
     if (asOfParam && !isoDate.safeParse(asOfParam).success) throw new BadRequestException('asOf as YYYY-MM-DD');
@@ -472,6 +488,7 @@ export class PmController {
   // ================================================================ dashboard and workload
 
   @Get('dashboard')
+  @Permission('pm.view')
   dashboard(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
     return this.db.forTenant(p.tenantId, async (tx) => {
       const t = today();
@@ -546,6 +563,7 @@ export class PmController {
   }
 
   @Get('workload')
+  @Permission('pm.view')
   workloadReport(@CurrentUser() p: Principal, @Query('weeks') weeksParam?: string) {
     const weeks = Math.min(Math.max(Number(weeksParam ?? 6) || 6, 2), 12);
     return this.db.forTenant(p.tenantId, async (tx) => {
