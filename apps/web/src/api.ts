@@ -175,6 +175,40 @@ export interface OrgUser {
   status: 'active' | 'invited' | 'deactivated';
   inviteExpiresAt: string | null;
   createdAt: string;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
+}
+
+export interface PermissionInfo {
+  key: string;
+  area: string;
+  label: string;
+  description: string;
+}
+export interface BuiltInRole {
+  role: Role;
+  name: string;
+  configurable: boolean;
+  customised: boolean;
+  permissions: string[];
+  defaults: string[];
+  users: number;
+}
+export interface CustomRole {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  permissions: string[];
+  users: number;
+  updatedAt: string;
+}
+export interface RolesOverview {
+  catalogue: PermissionInfo[];
+  builtIn: BuiltInRole[];
+  custom: CustomRole[];
+  /** null = may grant everything (owner). */
+  grantable: string[] | null;
 }
 
 export interface InviteLink {
@@ -1402,8 +1436,16 @@ export const api = {
   inviteUser: (body: { email: string; fullName: string; role: Role }) =>
     post<InviteLink & { user: Pick<OrgUser, 'id' | 'email' | 'fullName' | 'role'> }>('/api/v1/users/invite', body),
   userLink: (id: string) => post<InviteLink>(`/api/v1/users/${id}/link`, {}),
-  updateUser: (id: string, body: { role?: Role; isActive?: boolean }) =>
+  updateUser: (id: string, body: { role?: Role; isActive?: boolean; customRoleId?: string | null }) =>
     request<Pick<OrgUser, 'id' | 'role' | 'isActive'>>(`/api/v1/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  roles: () => request<RolesOverview>('/api/v1/roles'),
+  assignableRoles: () => request<Pick<CustomRole, 'id' | 'name' | 'description'>[]>('/api/v1/roles/assignable'),
+  createRole: (body: { name: string; description: string; permissions: string[] }) => post<CustomRole>('/api/v1/roles', body),
+  updateRole: (id: string, body: { name?: string; description?: string; permissions?: string[] }) => patch<CustomRole>(`/api/v1/roles/${id}`, body),
+  deleteRole: (id: string) => request<{ ok: true }>(`/api/v1/roles/${id}`, { method: 'DELETE' }),
+  setBuiltInRole: (role: Role, permissions: string[]) =>
+    request<{ role: Role; permissions: string[] }>(`/api/v1/roles/built-in/${role}`, { method: 'PUT', body: JSON.stringify({ permissions }) }),
+  resetBuiltInRole: (role: Role) => request<{ role: Role; permissions: string[] }>(`/api/v1/roles/built-in/${role}`, { method: 'DELETE' }),
   inviteInfo: (token: string) => request<InviteInfo>(`/api/v1/auth/invite/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, password: string) =>
     post<{ accessToken: string; organisation: { id: string; name: string } }>('/api/v1/auth/invite/accept', { token, password }),

@@ -241,6 +241,7 @@ export const NAV_GROUPS: NavGroup[] = [
         sections: [
           { id: 'audit', label: 'Audit trail', icon: ScrollText, path: '/audit' },
           { id: 'users', label: 'Users & access', icon: UserCog, path: '/settings/users', roles: ADMINS },
+          { id: 'roles', label: 'Roles & permissions', icon: ShieldCheck, path: '/settings/roles', roles: ADMINS, permission: 'roles.manage' },
         ],
       },
     ],

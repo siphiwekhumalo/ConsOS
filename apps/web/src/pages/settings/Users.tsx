@@ -18,6 +18,7 @@ const ROLES = Object.keys(ROLE_INFO) as Role[];
 
 export function Users({ me }: { me: Me }) {
   const { data, error, reload } = useAsync(() => api.users());
+  const { data: customRoles } = useAsync(() => api.assignableRoles().catch(() => []));
   const [query, setQuery] = useState('');
   const [inviting, setInviting] = useState(false);
   const [link, setLink] = useState<{ user: string; link: InviteLink } | null>(null);
@@ -102,6 +103,19 @@ export function Users({ me }: { me: Me }) {
                   ) : (
                     <span className="text-ink-2" title={ROLE_INFO[u.role]}>{sentence(u.role)}</span>
                   )}
+                  {u.role !== 'owner' && u.role !== 'client' && (canManage(u) && u.status !== 'deactivated' && (customRoles ?? []).length > 0 ? (
+                    <Select
+                      value={u.customRoleId ?? ''}
+                      className="mt-1 w-44 text-xs"
+                      title="A custom role replaces the built-in role's permissions"
+                      onChange={(e) => void act(() => api.updateUser(u.id, { customRoleId: e.target.value || null }))}
+                    >
+                      <option value="">Standard permissions</option>
+                      {(customRoles ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </Select>
+                  ) : u.customRoleName ? (
+                    <div className="mt-0.5 text-xs text-ink-3">Custom: {u.customRoleName}</div>
+                  ) : null)}
                 </Td>
                 <Td>
                   {u.status === 'active' && <Badge tone="good" dot>Active</Badge>}

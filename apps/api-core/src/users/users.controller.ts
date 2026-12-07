@@ -19,6 +19,7 @@ import { DatabaseService } from '../database/database.module';
 import { CurrentUser, Permission } from '../auth/decorators';
 import { ZodBodyPipe } from '../common/zod-body.pipe';
 import { APP_CONFIG, type AppConfig } from '../config';
+import { PermissionsService } from '../auth/permissions.service';
 import type { Principal } from '../auth/auth.types';
 
 const ROLES = ['owner', 'admin', 'project_manager', 'site_foreman', 'finance', 'viewer', 'client'] as const;
@@ -28,8 +29,8 @@ const Invite = z.object({
   role: z.enum(ROLES),
 });
 const Update = z
-  .object({ role: z.enum(ROLES).optional(), isActive: z.boolean().optional() })
-  .refine((v) => v.role !== undefined || v.isActive !== undefined, 'Nothing to change');
+  .object({ role: z.enum(ROLES).optional(), isActive: z.boolean().optional(), customRoleId: z.string().uuid().nullable().optional() })
+  .refine((v) => v.role !== undefined || v.isActive !== undefined || v.customRoleId !== undefined, 'Nothing to change');
 
 const U = schema.users;
 
@@ -43,6 +44,7 @@ export class UsersController {
   constructor(
     private readonly db: DatabaseService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly perms: PermissionsService,
   ) {}
 
   @Get()
@@ -55,6 +57,8 @@ export class UsersController {
           email: U.email,
           fullName: U.fullName,
           role: U.role,
+          customRoleId: U.customRoleId,
+          customRoleName: sql<string | null>`(select r.name from roles r where r.id = "users"."custom_role_id")`,
           isActive: U.isActive,
           hasPassword: sql<boolean>`${U.passwordHash} is not null`,
           createdAt: U.createdAt,
@@ -139,12 +143,41 @@ export class UsersController {
         throw new BadRequestException('This person has not accepted their invite yet. Send them a new link instead');
       }
 
+      // A custom role replaces a staff member's built-in permissions. Owners and clients keep theirs, fixed.
+      const finalRole = body.role ?? target.role;
+      let customRoleId = body.customRoleId === undefined ? target.customRoleId : body.customRoleId;
+      if (finalRole === 'owner' || finalRole === 'client') {
+        if (body.customRoleId) throw new BadRequestException('Owners and client accounts cannot have a custom role');
+        customRoleId = null;
+      }
+      if (body.customRoleId) {
+        const [role] = await tx.select().from(schema.roles).where(and(eq(schema.roles.id, body.customRoleId), eq(schema.roles.isSystem, false)));
+        if (!role) throw new NotFoundException('Role not found');
+        // Assigning a role hands out its permissions, so the same rule applies as for editing it.
+        const missing = p.role === 'owner' ? [] : role.permissions.filter((k) => !p.permissions?.has(k));
+        if (missing.length) throw new ForbiddenException('You can only assign a role whose permissions you hold yourself');
+      }
+
       const [updated] = await tx
         .update(U)
-        .set({ ...(body.role ? { role: body.role } : {}), ...(body.isActive !== undefined ? { isActive: body.isActive } : {}) })
+        .set({
+          ...(body.role ? { role: body.role } : {}),
+          ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+          customRoleId,
+        })
         .where(eq(U.id, id))
-        .returning({ id: U.id, role: U.role, isActive: U.isActive });
+        .returning({ id: U.id, role: U.role, isActive: U.isActive, customRoleId: U.customRoleId });
       if (body.isActive === false) await revokeOpenInvites(tx, id);
+      if (customRoleId !== target.customRoleId) {
+        await appendAudit(tx, {
+          tenantId: p.tenantId,
+          actorUserId: p.userId,
+          action: 'user.custom_role_changed',
+          entityType: 'user',
+          entityId: id,
+          payload: { email: target.email, from: target.customRoleId, to: customRoleId },
+        });
+      }
 
       if (body.role && body.role !== target.role) {
         await appendAudit(tx, {
@@ -166,6 +199,7 @@ export class UsersController {
           payload: { email: target.email },
         });
       }
+      await this.perms.invalidate(p.tenantId);
       return updated;
     });
   }

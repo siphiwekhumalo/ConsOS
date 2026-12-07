@@ -26,6 +26,7 @@ const Hse = page(() => import('./pages/operations/Hse'), 'Hse');
 const Portal = page(() => import('./pages/modules/Portal'), 'Portal');
 const ProjectManagement = page(() => import('./pages/pm/ProjectManagement'), 'ProjectManagement');
 const Users = page(() => import('./pages/settings/Users'), 'Users');
+const Roles = page(() => import('./pages/settings/Roles'), 'Roles');
 const AcceptInvite = page(() => import('./pages/AcceptInvite'), 'AcceptInvite');
 const EstimateDetail = page(() => import('./pages/commercial/EstimateDetail'), 'EstimateDetail');
 
@@ -164,6 +165,7 @@ export function App() {
         <Route path="/portal/:section?" element={guard('/portal', <Portal me={me} />)} />
         <Route path="/audit" element={guard('/audit', <Audit />)} />
         <Route path="/settings/users" element={guard('/settings/users', <Users me={me} />)} />
+        <Route path="/settings/roles" element={guard('/settings/roles', <Roles me={me} />)} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       )}

@@ -153,9 +153,11 @@ function check(label, cond, detail = '') {
   check('trial balance balances', tb.balanced === true, JSON.stringify([tb.totalDebit, tb.totalCredit]));
   const bs = await call('GET', '/finance/reports/balance-sheet?asAt=2026-12-31');
   check('balance sheet balances', bs.balanced === true, JSON.stringify([bs.assets?.total, bs.liabilitiesAndEquity]));
-  const is = await call('GET', '/finance/reports/income-statement?from=2026-11-01&to=2026-11-30');
+  // Voids reverse on the day they happen, so the report window must include today.
+  const reportTo = [new Date().toISOString().slice(0, 10), '2026-11-30'].sort()[1];
+  const is = await call('GET', `/finance/reports/income-statement?from=2026-11-01&to=${reportTo}`);
   check('income statement', is.revenue.total === '200000.00' && is.costOfSales.total === '10000.00' && is.netProfit === '189414.50', JSON.stringify([is.revenue.total, is.costOfSales.total, is.operatingExpenses.total, is.netProfit]));
-  const vat = await call('GET', '/finance/reports/vat?from=2026-11-01&to=2026-11-30');
+  const vat = await call('GET', `/finance/reports/vat?from=2026-11-01&to=${reportTo}`);
   check('VAT201', vat.outputVat === '28500.00' && vat.inputVat === '1575.00' && vat.netVat === '26925.00', JSON.stringify(vat));
   const ar = await call('GET', '/finance/reports/aged-receivables?asAt=2026-12-31');
   check('aged receivables empty (paid; invoice 2 is a draft)', ar.totals.total === '0.00', ar.totals.total);

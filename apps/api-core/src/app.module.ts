@@ -42,6 +42,7 @@ import { InvoicingController } from './pm/work/invoicing.controller';
 import { FieldQueriesController } from './field/queries.controller';
 import { EstimatingController } from './estimating/estimating.controller';
 import { PortalController } from './portal/portal.controller';
+import { RolesController } from './roles/roles.controller';
 
 @Global()
 @Module({})
@@ -96,6 +97,7 @@ export class AppModule {
         FieldQueriesController,
         EstimatingController,
         PortalController,
+        RolesController,
       ],
       providers: [StorageService, LedgerService, PurchaseOrdersService, JobsService, PlanningService],
     };
