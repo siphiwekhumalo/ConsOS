@@ -21,6 +21,7 @@ import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
 import { ensureSystemAccounts } from '../ledger/chart';
 import { countVariances, reorderSuggestions } from './calc';
+import { bookableTasks, bookingResolver } from '../pm/bookings';
 
 const IT = schema.stockItems;
 const ST = schema.stores;
@@ -50,7 +51,8 @@ const Lines = z.array(z.object({ itemId: z.string().uuid(), quantity: qty.refine
 const IssueBody = z.object({
   storeId: z.string().uuid(),
   projectId: z.string().uuid(),
-  costCodeId: z.string().uuid(),
+  costCodeId: z.string().uuid().optional(),
+  taskId: z.string().uuid().nullable().optional(),
   movedOn: isoDate,
   issuedTo: z.string().trim().max(100).optional(),
   note: z.string().trim().max(500).optional(),
@@ -186,6 +188,13 @@ export class InventoryController {
           .orderBy(asc(ST.code), asc(IT.sku))
       ).map((r) => ({ ...r.b, sku: r.sku, name: r.name, unit: r.unit, category: r.category, reorderLevel: r.reorderLevel, storeCode: r.storeCode })),
     );
+  }
+
+  /** Tasks to issue stock to. */
+  @Get('projects/:projectId/tasks')
+  @Permission('inventory.view')
+  tasks(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
+    return this.db.forTenant(p.tenantId, (tx) => bookableTasks(tx, projectId));
   }
 
   @Get('movements')
@@ -342,6 +351,7 @@ export class InventoryController {
         const docNo = await this.ledger.nextNo(tx, 'stock_doc');
         const [project] = await tx.select({ code: schema.projects.code }).from(schema.projects).where(eq(schema.projects.id, body.projectId));
         if (!project) throw new BadRequestException('Unknown project');
+        const { costCodeId, taskId } = await bookingResolver(tx)(body);
         let total = new Decimal(0);
         const lines: { sku: string; quantity: string; value: string }[] = [];
         for (const l of body.lines) {
@@ -363,7 +373,8 @@ export class InventoryController {
               unitCost,
               movedOn: body.movedOn,
               projectId: body.projectId,
-              costCodeId: body.costCodeId,
+              costCodeId,
+              taskId,
               reference: body.issuedTo ?? null,
               note: body.note ?? null,
               createdBy: p.userId,
@@ -378,7 +389,8 @@ export class InventoryController {
             await tx.insert(schema.costEntries).values({
               tenantId: p.tenantId,
               projectId: body.projectId,
-              costCodeId: body.costCodeId,
+              costCodeId,
+              taskId,
               entryDate: body.movedOn,
               category: 'material',
               description: `${kind === 'issue' ? 'Issued from stores' : 'Returned to stores'}: ${l.quantity} × ${item!.name}`.slice(0, 300),
@@ -397,7 +409,7 @@ export class InventoryController {
             { accountId: keys.inventory, amount: total.negated().toFixed(2), description: 'Inventory' },
           ]);
         }
-        await this.audit(tx, p, `stock.${kind === 'issue' ? 'issued' : 'returned'}`, 'project', body.projectId, { document: docLabel(docNo), storeId: body.storeId, costCodeId: body.costCodeId, issuedTo: body.issuedTo ?? null, lines, total: total.toFixed(2) });
+        await this.audit(tx, p, `stock.${kind === 'issue' ? 'issued' : 'returned'}`, 'project', body.projectId, { document: docLabel(docNo), storeId: body.storeId, costCodeId, taskId, issuedTo: body.issuedTo ?? null, lines, total: total.toFixed(2) });
         return { document: docLabel(docNo), total: total.toFixed(2), lines };
       });
     } catch (err) {

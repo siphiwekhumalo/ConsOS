@@ -3,6 +3,7 @@ import { AlertTriangle, CheckSquare, Gauge, Link2, Lock, MessageSquare, Plus, Sq
 import { api, type Me, type PmMilestone, type PmTask, type PmTaskDetail, type Priority, type Project, type Role, type TaskStatus } from '../../api';
 import { date, relative, zar } from '../../lib/format';
 import { FormDialog, useAction } from '../../components/forms';
+import { TaskCostDialog } from './EarnedValue';
 import { Alert, Avatar, Badge, Button, Dialog, Field, Input, Select, Skeleton, Textarea, cx } from '../../components/ui';
 
 export const MANAGERS: Role[] = ['owner', 'admin', 'project_manager'];
@@ -142,6 +143,8 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
   const [editingDeps, setEditingDeps] = useState(false);
   const [codes, setCodes] = useState<{ id: string; code: string; description: string }[]>([]);
   const [measure, setMeasure] = useState({ percent: '', asOf: today(), note: '' });
+  const [costsOpen, setCostsOpen] = useState(false);
+  const seesCosts = ctx.me.permissions ? ctx.me.permissions.includes('pm.earned_value') : ['owner', 'admin', 'project_manager', 'finance'].includes(ctx.me.user.role);
   const action = useAction();
 
   const formOf = (d: PmTaskDetail) => ({ title: d.title, description: d.description, priority: d.priority, assigneeId: d.assigneeId ?? '', startOn: d.startOn ?? '', dueOn: d.dueOn ?? '', estimateHours: d.estimateHours ? String(Number(d.estimateHours)) : '', milestoneId: d.milestoneId ?? '', labels: d.labels.join(', '), costCodeId: d.costCodeId ?? '', budget: String(Number(d.budget)) });
@@ -229,7 +232,7 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
           </div>
           {canWork && dirty && <div className="flex justify-end"><Button loading={action.busy} onClick={() => void save()}>Save changes</Button></div>}
 
-          <Section title={`Budget and progress · ${t.percentComplete}% complete`} icon={<Gauge className="size-4" />}>
+          <Section title={`Budget and progress · ${t.percentComplete}% complete`} icon={<Gauge className="size-4" />} action={seesCosts ? <Button size="sm" variant="ghost" onClick={() => setCostsOpen(true)}>Costs booked</Button> : undefined}>
             <div className="grid gap-4 sm:grid-cols-6">
               <Field label="Cost code" hint={ctx.manager ? 'where its cost is booked' : undefined} className="sm:col-span-3">
                 <Select value={form.costCodeId ?? ''} disabled={!ctx.manager} onChange={(e) => setForm({ ...form, costCodeId: e.target.value })}>
@@ -337,6 +340,7 @@ export function TaskPanel({ ctx, id, onClose }: { ctx: PmCtx; id: string | null;
           </Section>
         </div>
       )}
+      {seesCosts && <TaskCostDialog id={costsOpen && t ? t.id : null} onClose={() => setCostsOpen(false)} />}
     </Dialog>
   );
 }

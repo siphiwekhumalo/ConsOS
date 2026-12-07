@@ -20,6 +20,7 @@ import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
 import { complianceIssues, maintenanceDue, plantCharge, utilisation } from './calc';
+import { bookableTasks, bookingResolver } from '../pm/bookings';
 
 const AS = schema.assets;
 const AL = schema.assetAllocations;
@@ -59,7 +60,8 @@ const Move = z.object({ projectId: z.string().uuid().nullable(), movedOn: isoDat
 const Reading = z.object({ readOn: isoDate, reading: meter });
 const Usage = z.object({
   projectId: z.string().uuid(),
-  costCodeId: z.string().uuid(),
+  costCodeId: z.string().uuid().optional(),
+  taskId: z.string().uuid().nullable().optional(),
   usedOn: isoDate,
   quantity: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/, 'hours or days, e.g. 8.5 or 1'),
   operatorName: z.string().trim().max(100).optional(),
@@ -224,6 +226,7 @@ export class PlantController {
         if (!Number(a.chargeRate)) throw new BadRequestException('Set the asset’s charge-out rate first');
         if (body.usedOn > today()) throw new BadRequestException('Usage cannot be recorded in advance');
         const amount = plantCharge(body.quantity, a.chargeRate);
+        const { costCodeId, taskId } = await bookingResolver(tx)(body);
         const usageId = randomUUID();
         let costEntryId: string | null = null;
         if (Number(amount) > 0) {
@@ -232,7 +235,8 @@ export class PlantController {
             .values({
               tenantId: p.tenantId,
               projectId: body.projectId,
-              costCodeId: body.costCodeId,
+              costCodeId,
+              taskId,
               entryDate: body.usedOn,
               category: 'plant',
               description: `${a.assetNo} ${a.name}: ${body.quantity} ${a.rateUnit}${Number(body.quantity) === 1 ? '' : 's'}`.slice(0, 300),
@@ -250,7 +254,8 @@ export class PlantController {
           tenantId: p.tenantId,
           assetId: id,
           projectId: body.projectId,
-          costCodeId: body.costCodeId,
+          costCodeId,
+          taskId,
           usedOn: body.usedOn,
           quantity: body.quantity,
           rateUnit: a.rateUnit,
@@ -261,7 +266,7 @@ export class PlantController {
           costEntryId,
           recordedBy: p.userId,
         });
-        await this.audit(tx, p, 'plant.usage_recorded', id, { assetNo: a.assetNo, projectId: body.projectId, usedOn: body.usedOn, quantity: body.quantity, amount });
+        await this.audit(tx, p, 'plant.usage_recorded', id, { assetNo: a.assetNo, projectId: body.projectId, taskId, usedOn: body.usedOn, quantity: body.quantity, amount });
         return this.load(tx, id);
       });
     } catch (err) {
@@ -285,6 +290,13 @@ export class PlantController {
     } catch (err) {
       ledgerError(err);
     }
+  }
+
+  /** Tasks to charge usage to. */
+  @Get('projects/:projectId/tasks')
+  @Permission('plant.view')
+  tasks(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
+    return this.db.forTenant(p.tenantId, (tx) => bookableTasks(tx, projectId));
   }
 
   /** Cost codes to charge usage to (codes and descriptions only, no financials). */

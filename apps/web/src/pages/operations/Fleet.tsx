@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Gauge, LayoutDashboard, MapPin, Plus, Truck, Wrench } from 'lucide-react';
 import { api, type Asset, type AssetDetail, type AssetInput, type Me, type Project, type WorkOrder } from '../../api';
+import { TaskAndCostCode, useBookingTargets } from '../../components/TaskBooking';
 import { useAsync } from '../../lib/useAsync';
 import { useSection } from '../../lib/section';
 import { date, label, plural, sentence, zar, zarCompact } from '../../lib/format';
@@ -417,18 +418,17 @@ function MovePanel({ open, a, projects, onClose, onDone }: { open: boolean; a: A
 }
 
 function UsagePanel({ open, a, projects, onClose, onDone }: { open: boolean; a: AssetDetail; projects: Project[]; onClose: () => void; onDone: (a: AssetDetail) => void }) {
-  const [codes, setCodes] = useState<{ id: string; code: string; description: string }[]>([]);
   const [projectId, setProjectId] = useState('');
   useEffect(() => { if (open) setProjectId(a.currentProjectId ?? ''); }, [open, a.currentProjectId]);
-  useEffect(() => { setCodes([]); if (projectId) void api.plant.costCodes(projectId).then(setCodes); }, [projectId]);
+  const { codes, tasks } = useBookingTargets(projectId, api.plant.costCodes, api.plant.tasks);
   return (
     <FormPanel open={open} title={`Log usage for ${a.assetNo}`} description={`Charged at ${zar(a.chargeRate, true)} per ${a.rateUnit} to the project cost code, and shown in the project's costs.`}
-      fields={{ costCodeId: '', usedOn: today(), quantity: a.rateUnit === 'day' ? '1' : '', operatorName: '' }} onClose={onClose}
-      submit={(f) => api.plant.usage(a.id, { projectId, costCodeId: f.costCodeId, usedOn: f.usedOn, quantity: f.quantity, operatorName: f.operatorName || undefined }).then(onDone)}
+      fields={{ taskId: '', costCodeId: '', usedOn: today(), quantity: a.rateUnit === 'day' ? '1' : '', operatorName: '' }} onClose={onClose}
+      submit={(f) => api.plant.usage(a.id, { projectId, taskId: f.taskId || null, costCodeId: f.costCodeId || undefined, usedOn: f.usedOn, quantity: f.quantity, operatorName: f.operatorName || undefined }).then(onDone)}
       render={(f, set) => (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Project"><Select value={projectId} onChange={(e) => setProjectId(e.target.value)} required><option value="">Choose…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</Select></Field>
-          <Field label="Cost code"><Select value={f.costCodeId} onChange={(e) => set({ costCodeId: e.target.value })} required><option value="">{projectId && codes.length === 0 ? 'No cost codes on this project' : 'Choose…'}</option>{codes.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.description}</option>)}</Select></Field>
+          <Field label="Project"><Select value={projectId} onChange={(e) => { setProjectId(e.target.value); set({ taskId: '', costCodeId: '' }); }} required><option value="">Choose…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</Select></Field>
+          <TaskAndCostCode projectId={projectId} codes={codes} tasks={tasks} taskId={f.taskId} costCodeId={f.costCodeId} onChange={set} />
           <Field label="Date"><Input type="date" value={f.usedOn} max={today()} onChange={(e) => set({ usedOn: e.target.value })} required /></Field>
           <Field label={a.rateUnit === 'day' ? 'Days (0.5 or 1)' : 'Hours'}><Input inputMode="decimal" value={f.quantity} onChange={(e) => set({ quantity: e.target.value })} required pattern="\d{1,2}(\.\d{1,2})?" /></Field>
           <Field label="Operator" className="sm:col-span-2"><Input value={f.operatorName} onChange={(e) => set({ operatorName: e.target.value })} maxLength={100} /></Field>

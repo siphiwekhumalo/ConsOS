@@ -7,6 +7,7 @@ import { date, plural, sentence, zar, zarCompact } from '../../lib/format';
 import { BarList, ChartCard } from '../../components/charts';
 import { ActionCentreCard } from '../../components/analytics';
 import { YearEnd } from './YearEnd';
+import { TaskAndCostCode, useBookingTargets } from '../../components/TaskBooking';
 import { AmountInput, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Th, Tr, cx } from '../../components/ui';
 
@@ -323,7 +324,7 @@ function Timesheets({ me, employees, projects }: { me: Me; employees: EmployeeVi
                 {canApprove && <Td>{t.status === 'submitted' && <input type="checkbox" checked={selected.has(t.id)} onChange={() => toggle(t.id)} aria-label={`Select ${t.employeeName} ${t.workDate}`} />}</Td>}
                 <Td className="whitespace-nowrap text-ink-2">{date(t.workDate)}</Td>
                 <Td className="font-medium">{t.employeeName}</Td>
-                <Td className="text-ink-2">{t.projectCode}{t.costCode ? ` · ${t.costCode}` : ''}</Td>
+                <Td className="text-ink-2">{t.projectCode}{t.costCode ? ` · ${t.costCode}` : ''}{t.taskRef ? <span className="text-ink-3"> · {t.taskRef}</span> : null}</Td>
                 <Td right>{Number(t.normalHours) || '—'}</Td>
                 <Td right>{Number(t.overtimeHours) || '—'}</Td>
                 <Td right>{Number(t.sundayHours) || '—'}</Td>
@@ -341,11 +342,10 @@ function Timesheets({ me, employees, projects }: { me: Me; employees: EmployeeVi
 
 /** One project, one cost code, one date: hours for each person in the crew. */
 function CrewTime({ open, employees, projects, onClose, onDone }: { open: boolean; employees: EmployeeView[]; projects: Project[]; onClose: () => void; onDone: () => void }) {
-  const [codes, setCodes] = useState<{ id: string; code: string; description: string }[]>([]);
-  const [head, setHead] = useState({ projectId: '', costCodeId: '', workDate: today() });
+  const [head, setHead] = useState({ projectId: '', taskId: '', costCodeId: '', workDate: today() });
   const [rows, setRows] = useState<Record<string, { normal: string; overtime: string; sunday: string }>>({});
-  useEffect(() => { if (open) { setHead({ projectId: '', costCodeId: '', workDate: today() }); setRows({}); } }, [open]);
-  useEffect(() => { setCodes([]); if (head.projectId) void api.payroll.costCodes(head.projectId).then(setCodes); }, [head.projectId]);
+  useEffect(() => { if (open) { setHead({ projectId: '', taskId: '', costCodeId: '', workDate: today() }); setRows({}); } }, [open]);
+  const { codes, tasks } = useBookingTargets(head.projectId, api.payroll.costCodes, api.payroll.tasks);
   const isSunday = new Date(`${head.workDate}T00:00:00Z`).getUTCDay() === 0;
   const crew = useMemo(() => employees.filter((e) => !head.projectId || !e.defaultProjectId || e.defaultProjectId === head.projectId), [employees, head.projectId]);
   const set = (id: string, k: 'normal' | 'overtime' | 'sunday', v: string) => setRows((r) => ({ ...r, [id]: { normal: '', overtime: '', sunday: '', ...r[id], [k]: v } }));
@@ -354,16 +354,16 @@ function CrewTime({ open, employees, projects, onClose, onDone }: { open: boolea
       submit={async () => {
         const entries = Object.entries(rows)
           .filter(([, r]) => Number(r.normal) || Number(r.overtime) || Number(r.sunday))
-          .map(([employeeId, r]) => ({ employeeId, ...head, normalHours: r.normal || undefined, overtimeHours: r.overtime || undefined, sundayHours: r.sunday || undefined }));
+          .map(([employeeId, r]) => ({ employeeId, ...head, taskId: head.taskId || null, normalHours: r.normal || undefined, overtimeHours: r.overtime || undefined, sundayHours: r.sunday || undefined }));
         if (!entries.length) throw new Error('Enter hours for at least one person');
         await api.payroll.captureTime(entries);
         onDone();
       }}
       render={() => (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Project"><Select value={head.projectId} onChange={(e) => setHead({ ...head, projectId: e.target.value, costCodeId: '' })} required><option value="">Choose…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</Select></Field>
-            <Field label="Cost code"><Select value={head.costCodeId} onChange={(e) => setHead({ ...head, costCodeId: e.target.value })} required><option value="">{head.projectId && !codes.length ? 'No cost codes on this project' : 'Choose…'}</option>{codes.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.description}</option>)}</Select></Field>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Project"><Select value={head.projectId} onChange={(e) => setHead({ ...head, projectId: e.target.value, taskId: '', costCodeId: '' })} required><option value="">Choose…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</Select></Field>
+            <TaskAndCostCode projectId={head.projectId} codes={codes} tasks={tasks} taskId={head.taskId} costCodeId={head.costCodeId} onChange={(v) => setHead({ ...head, ...v })} />
             <Field label="Date"><Input type="date" value={head.workDate} max={today()} onChange={(e) => setHead({ ...head, workDate: e.target.value })} required /></Field>
           </div>
           <div className="max-h-[45vh] overflow-auto rounded-lg border border-line">

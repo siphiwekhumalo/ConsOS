@@ -254,6 +254,7 @@ export const costEntries = pgTable('cost_entries', {
   source: text('source').notNull().default('manual'),
   sourceId: uuid('source_id'),
   reversesId: uuid('reverses_id'),
+  taskId: uuid('task_id'),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -516,6 +517,7 @@ export const stockMovements = pgTable('stock_movements', {
   movedOn: date('moved_on').notNull(),
   projectId: uuid('project_id'),
   costCodeId: uuid('cost_code_id'),
+  taskId: uuid('task_id'),
   goodsReceiptId: uuid('goods_receipt_id'),
   otherStoreId: uuid('other_store_id'),
   reference: text('reference'),
@@ -885,6 +887,7 @@ export const plantUsage = pgTable('plant_usage', {
   operatorName: text('operator_name'),
   note: text('note'),
   costEntryId: uuid('cost_entry_id'),
+  taskId: uuid('task_id'),
   recordedBy: uuid('recorded_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -1142,6 +1145,7 @@ export const timeEntries = pgTable('time_entries', {
   note: text('note'),
   capturedBy: uuid('captured_by').notNull(),
   approvedBy: uuid('approved_by'),
+  taskId: uuid('task_id'),
   ...timestamps,
 });
 

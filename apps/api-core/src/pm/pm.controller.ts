@@ -27,6 +27,7 @@ import {
   type TaskStatus,
 } from './calc';
 import { earnedValue, type EvTask } from './earned-value';
+import { taskCost, taskCosts, type TcHours, type TcTask } from './task-costs';
 
 const T = schema.pmTasks;
 const M = schema.pmMilestones;
@@ -38,6 +39,7 @@ const P = schema.projects;
 const CC = schema.costCodes;
 const CE = schema.costEntries;
 const PU = schema.pmProgressUpdates;
+const TE = schema.timeEntries;
 
 const PM_ROLES: UserRole[] = ['owner', 'admin', 'project_manager', 'finance', 'site_foreman'];
 const MANAGERS: UserRole[] = ['owner', 'admin', 'project_manager'];
@@ -231,6 +233,10 @@ export class PmController {
       if (!t) throw new NotFoundException('Task not found');
       const dependants = await tx.select({ taskNo: T.taskNo }).from(T).where(sql`${id} = ANY (${T.dependsOn})`);
       if (dependants.length) throw new BadRequestException(`${dependants.map((d) => taskRef(d.taskNo)).join(', ')} depend on this task; remove the dependency first`);
+      const [booked] = (await tx.execute(sql`select
+        (select count(*) from time_entries where task_id = ${id}) + (select count(*) from plant_usage where task_id = ${id})
+        + (select count(*) from stock_movements where task_id = ${id}) + (select count(*) from cost_entries where task_id = ${id}) as n`)) as unknown as { n: number }[];
+      if (Number(booked?.n ?? 0) > 0) throw new BadRequestException('Time, plant, stores or costs are booked to this task, so it cannot be deleted; mark it done instead');
       await tx.delete(T).where(eq(T.id, id));
       await this.audit(tx, p, 'pm_task.deleted', id, { task: taskRef(t.taskNo), title: t.title });
       return { deleted: true };
@@ -483,6 +489,90 @@ export class PmController {
       }));
       return { project, ...earnedValue({ tasks: evTasks, costs, codes, asOf, today: today() }) };
     });
+  }
+
+  // ================================================================ cost by task
+
+  /** Budget, actual cost, earned value and hours for each of a project's tasks. */
+  @Get('task-costs')
+  @Permission('pm.earned_value')
+  taskCosts(@CurrentUser() p: Principal, @Query('projectId') projectId?: string) {
+    if (!projectId || !z.string().uuid().safeParse(projectId).success) throw new BadRequestException('Choose a project');
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [project] = await tx.select({ id: P.id, code: P.code, name: P.name }).from(P).where(eq(P.id, projectId));
+      if (!project) throw new NotFoundException('Project not found');
+      const [tasks, costs, hours] = await Promise.all([
+        tx.select({ t: T, costCode: CC.code }).from(T).leftJoin(CC, eq(CC.id, T.costCodeId)).where(eq(T.projectId, projectId)).orderBy(asc(T.taskNo)),
+        tx.select({ taskId: CE.taskId, category: CE.category, amount: CE.amount }).from(CE).where(eq(CE.projectId, projectId)),
+        this.taskHours(tx, eq(TE.projectId, projectId)),
+      ]);
+      return { project, ...taskCosts(tasks.map((r) => this.tcTask(r.t, r.costCode)), costs, hours) };
+    });
+  }
+
+  /** Everything booked to one task: time, plant, stores and other costs. */
+  @Get('tasks/:id/costs')
+  @Permission('pm.earned_value')
+  taskCostDetail(@CurrentUser() p: Principal, @Param('id', ParseUUIDPipe) id: string) {
+    return this.db.forTenant(p.tenantId, async (tx) => {
+      const [row] = await tx.select({ t: T, costCode: CC.code }).from(T).leftJoin(CC, eq(CC.id, T.costCodeId)).where(eq(T.id, id));
+      if (!row) throw new NotFoundException('Task not found');
+      const E = schema.employees;
+      const PLU = schema.plantUsage;
+      const AS = schema.assets;
+      const MV = schema.stockMovements;
+      const IT = schema.stockItems;
+      const [costs, hours, time, plant, stores, other] = await Promise.all([
+        tx.select({ taskId: CE.taskId, category: CE.category, amount: CE.amount }).from(CE).where(eq(CE.taskId, id)),
+        this.taskHours(tx, eq(TE.taskId, id)),
+        tx
+          .select({ id: TE.id, workDate: TE.workDate, employee: sql<string>`${E.firstName} || ' ' || ${E.lastName}`, normalHours: TE.normalHours, overtimeHours: TE.overtimeHours, sundayHours: TE.sundayHours, status: TE.status, note: TE.note })
+          .from(TE)
+          .innerJoin(E, eq(E.id, TE.employeeId))
+          .where(eq(TE.taskId, id))
+          .orderBy(desc(TE.workDate))
+          .limit(500),
+        tx
+          .select({ id: PLU.id, usedOn: PLU.usedOn, assetNo: AS.assetNo, asset: AS.name, quantity: PLU.quantity, rateUnit: PLU.rateUnit, amount: PLU.amount, operatorName: PLU.operatorName })
+          .from(PLU)
+          .innerJoin(AS, eq(AS.id, PLU.assetId))
+          .where(eq(PLU.taskId, id))
+          .orderBy(desc(PLU.usedOn))
+          .limit(500),
+        tx
+          .select({ id: MV.id, movedOn: MV.movedOn, kind: MV.kind, sku: IT.sku, item: IT.name, unit: IT.unit, quantity: MV.quantity, value: MV.value, docNo: MV.docNo })
+          .from(MV)
+          .innerJoin(IT, eq(IT.id, MV.itemId))
+          .where(eq(MV.taskId, id))
+          .orderBy(desc(MV.movedOn))
+          .limit(500),
+        tx
+          .select({ id: CE.id, entryDate: CE.entryDate, category: CE.category, description: CE.description, amount: CE.amount, reference: CE.reference, source: CE.source })
+          .from(CE)
+          .where(and(eq(CE.taskId, id), sql`${CE.source} not in ('plant', 'stores')`))
+          .orderBy(desc(CE.entryDate))
+          .limit(500),
+      ]);
+      return {
+        summary: taskCost(this.tcTask(row.t, row.costCode), costs, hours),
+        time: time.map((r) => ({ ...r, hours: new Decimal(r.normalHours).plus(r.overtimeHours).plus(r.sundayHours).toFixed(2) })),
+        plant,
+        stores: stores.map((r) => ({ ...r, value: r.value === null ? null : new Decimal(r.value).negated().toFixed(2) })),
+        other,
+      };
+    });
+  }
+
+  private tcTask(t: PmTask, costCode: string | null): TcTask {
+    return { id: t.id, ref: taskRef(t.taskNo), title: t.title, status: t.status, costCode, budget: t.budget, percent: t.percentComplete, estimateHours: t.estimateHours };
+  }
+
+  private async taskHours(tx: Tx, where: ReturnType<typeof eq>): Promise<TcHours[]> {
+    const rows = await tx
+      .select({ taskId: TE.taskId, hours: sql<string>`(${TE.normalHours} + ${TE.overtimeHours} + ${TE.sundayHours})::text`, costed: sql<boolean>`period_finalised(${TE.tenantId}, ${TE.workDate})`, status: TE.status })
+      .from(TE)
+      .where(and(where, sql`${TE.taskId} is not null`));
+    return rows.map((r) => ({ ...r, taskId: r.taskId!, status: r.status as TcHours['status'] }));
   }
 
   // ================================================================ dashboard and workload

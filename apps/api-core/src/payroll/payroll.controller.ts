@@ -23,6 +23,8 @@ import { ZodBodyPipe } from '../common/zod-body.pipe';
 import type { Principal } from '../auth/auth.types';
 import { LedgerService, ledgerError } from '../ledger/ledger.service';
 import { ensureSystemAccounts } from '../ledger/chart';
+import { bookableTasks, bookingResolver } from '../pm/bookings';
+import { taskRef } from '../pm/calc';
 import { allocate, leaveBalances, monthBounds, payslip, taxYearFor, workingDays } from './calc';
 import { certificate, emp501, eti, etiLedger, reconciliationMonths, SOURCE_CODES } from './year-end';
 
@@ -82,7 +84,8 @@ const TimeBody = z.object({
       z.object({
         employeeId: z.string().uuid(),
         projectId: z.string().uuid(),
-        costCodeId: z.string().uuid(),
+        costCodeId: z.string().uuid().optional(),
+        taskId: z.string().uuid().nullable().optional(),
         workDate: isoDate,
         normalHours: hours.optional(),
         overtimeHours: hours.optional(),
@@ -308,6 +311,13 @@ export class PayrollController {
     );
   }
 
+  /** Tasks to book time to. */
+  @Get('projects/:projectId/tasks')
+  @Permission('people.view')
+  tasks(@CurrentUser() p: Principal, @Param('projectId', ParseUUIDPipe) projectId: string) {
+    return this.db.forTenant(p.tenantId, (tx) => bookableTasks(tx, projectId));
+  }
+
   @Get('timesheets')
   @Permission('people.view')
   timesheets(@CurrentUser() p: Principal, @Query('from') from?: string, @Query('to') to?: string, @Query('projectId') projectId?: string, @Query('status') status?: string) {
@@ -317,15 +327,16 @@ export class PayrollController {
     return this.db.forTenant(p.tenantId, async (tx) =>
       (
         await tx
-          .select({ t: TE, firstName: E.firstName, lastName: E.lastName, employeeNo: E.employeeNo, projectCode: schema.projects.code, costCode: schema.costCodes.code })
+          .select({ t: TE, firstName: E.firstName, lastName: E.lastName, employeeNo: E.employeeNo, projectCode: schema.projects.code, costCode: schema.costCodes.code, taskNo: schema.pmTasks.taskNo })
           .from(TE)
           .innerJoin(E, eq(E.id, TE.employeeId))
           .innerJoin(schema.projects, eq(schema.projects.id, TE.projectId))
           .leftJoin(schema.costCodes, eq(schema.costCodes.id, TE.costCodeId))
+          .leftJoin(schema.pmTasks, eq(schema.pmTasks.id, TE.taskId))
           .where(and(gte(TE.workDate, f), lte(TE.workDate, t), projectId ? eq(TE.projectId, projectId) : undefined, status ? eq(TE.status, status) : undefined))
           .orderBy(desc(TE.workDate), asc(E.lastName))
           .limit(2000)
-      ).map((r) => ({ ...r.t, employeeName: `${r.firstName} ${r.lastName}`, employeeNo: r.employeeNo, projectCode: r.projectCode, costCode: r.costCode })),
+      ).map((r) => ({ ...r.t, employeeName: `${r.firstName} ${r.lastName}`, employeeNo: r.employeeNo, projectCode: r.projectCode, costCode: r.costCode, taskRef: r.taskNo === null ? null : taskRef(r.taskNo) })),
     );
   }
 
@@ -336,9 +347,12 @@ export class PayrollController {
     if (body.entries.some((e) => e.workDate > today())) throw new BadRequestException('Time cannot be captured for future dates');
     try {
       return await this.db.forTenant(p.tenantId, async (tx) => {
+        const resolve = bookingResolver(tx);
+        const entries = [];
+        for (const e of body.entries) entries.push({ ...e, ...(await resolve(e)) });
         const rows = await tx
           .insert(TE)
-          .values(body.entries.map((e) => ({ ...e, normalHours: e.normalHours ?? '0', overtimeHours: e.overtimeHours ?? '0', sundayHours: e.sundayHours ?? '0', tenantId: p.tenantId, capturedBy: p.userId })))
+          .values(entries.map((e) => ({ ...e, normalHours: e.normalHours ?? '0', overtimeHours: e.overtimeHours ?? '0', sundayHours: e.sundayHours ?? '0', tenantId: p.tenantId, capturedBy: p.userId })))
           .returning({ id: TE.id });
         await appendAudit(tx, { tenantId: p.tenantId, actorUserId: p.userId, action: 'timesheet.captured', entityType: 'project', entityId: body.entries[0]!.projectId, payload: { entries: rows.length } });
         return { captured: rows.length };
@@ -491,7 +505,7 @@ export class PayrollController {
           const mine = time.filter((t) => t.employeeId === s.employeeId);
           const byKey = new Map<string, InstanceType<typeof Decimal>>();
           for (const t of mine) {
-            const key = `${t.projectId}|${t.costCodeId}`;
+            const key = `${t.projectId}|${t.costCodeId}|${t.taskId ?? ''}`;
             byKey.set(key, (byKey.get(key) ?? new Decimal(0)).plus(t.normalHours).plus(t.overtimeHours).plus(t.sundayHours));
           }
           const parts = allocate(s.employerCost, [...byKey.entries()].map(([key, h]) => ({ key, hours: h.toFixed(2) })));
@@ -503,11 +517,12 @@ export class PayrollController {
         if (costEntries.length) {
           await tx.insert(schema.costEntries).values(
             costEntries.map(([key, amount]) => {
-              const [projectId, costCodeId] = key.split('|') as [string, string];
+              const [projectId, costCodeId, taskId] = key.split('|') as [string, string, string];
               return {
                 tenantId: p.tenantId,
                 projectId,
                 costCodeId,
+                taskId: taskId || null,
                 entryDate: to,
                 category: 'labour' as const,
                 description: `Payroll ${run.period}: labour (incl. UIF and SDL)`,

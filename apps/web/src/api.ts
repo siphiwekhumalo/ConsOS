@@ -1166,6 +1166,50 @@ export interface LeaveRequest {
   createdBy: string;
 }
 
+/** A PM task that time, plant or stores can be booked to. Its cost code, if any, is fixed. */
+export interface BookableTask {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+  costCodeId: string | null;
+  costCode: string | null;
+}
+
+export type CostCategoryKey = 'labour' | 'material' | 'plant' | 'subcontract' | 'overhead' | 'other';
+export interface TaskCostRow {
+  id: string;
+  ref: string;
+  title: string;
+  status: string;
+  costCode: string | null;
+  budget: string;
+  percent: number;
+  estimateHours: string | null;
+  actual: string;
+  byCategory: Record<CostCategoryKey, string>;
+  earned: string;
+  variance: string;
+  cpi: number | null;
+  spentPercent: number | null;
+  hours: string;
+  hoursNotCosted: string;
+  hoursPercent: number | null;
+  flag: 'over_budget' | 'overrunning' | null;
+}
+export interface TaskCosts {
+  project: { id: string; code: string; name: string };
+  tasks: TaskCostRow[];
+  totals: { budget: string; actual: string; earned: string; variance: string; cpi: number | null; hours: string; hoursNotCosted: string; untasked: string; taskedPercent: number | null };
+}
+export interface TaskCostDetail {
+  summary: TaskCostRow;
+  time: { id: string; workDate: string; employee: string; hours: string; status: 'submitted' | 'approved' | 'rejected'; note: string | null }[];
+  plant: { id: string; usedOn: string; assetNo: string; asset: string; quantity: string; rateUnit: string; amount: string; operatorName: string | null }[];
+  stores: { id: string; movedOn: string; kind: 'issue' | 'return'; sku: string; item: string; unit: string; quantity: string; value: string | null; docNo: number }[];
+  other: { id: string; entryDate: string; category: CostCategoryKey; description: string; amount: string; reference: string | null; source: string }[];
+}
+
 export interface TimeEntry {
   id: string;
   employeeId: string;
@@ -1174,6 +1218,8 @@ export interface TimeEntry {
   projectId: string;
   projectCode: string;
   costCode: string | null;
+  taskId: string | null;
+  taskRef: string | null;
   workDate: string;
   normalHours: string;
   overtimeHours: string;
@@ -1899,6 +1945,8 @@ export const api = {
     progress: (id: string, body: { percent: number; asOf?: string; note?: string }) => post<PmTaskDetail>(`/api/v1/pm/tasks/${id}/progress`, body),
     costCodes: (projectId: string) => request<{ id: string; code: string; description: string; budget: string }[]>(`/api/v1/pm/projects/${projectId}/cost-codes`),
     earnedValue: (projectId: string, asOf?: string) => request<EarnedValue>(`/api/v1/pm/earned-value${qs({ projectId, asOf })}`),
+    taskCosts: (projectId: string) => request<TaskCosts>(`/api/v1/pm/task-costs${qs({ projectId })}`),
+    taskCostDetail: (taskId: string) => request<TaskCostDetail>(`/api/v1/pm/tasks/${taskId}/costs`),
     milestones: (projectId?: string) => request<PmMilestone[]>(`/api/v1/pm/milestones${qs({ projectId })}`),
     addMilestone: (body: { projectId: string; name: string; description?: string; dueOn: string }) => post<PmMilestone>('/api/v1/pm/milestones', body),
     updateMilestone: (id: string, body: { name?: string; description?: string; dueOn?: string }) => patch<PmMilestone>(`/api/v1/pm/milestones/${id}`, body),
@@ -1930,9 +1978,10 @@ export const api = {
     closeStore: (id: string) => post<StoreRecord>(`/api/v1/inventory/stores/${id}/close`, {}),
     balances: (storeId?: string) => request<StockBalance[]>(`/api/v1/inventory/balances${qs({ storeId })}`),
     movements: (q: { itemId?: string; storeId?: string } = {}) => request<StockMovement[]>(`/api/v1/inventory/movements${qs(q)}`),
-    issue: (body: { storeId: string; projectId: string; costCodeId: string; movedOn: string; issuedTo?: string; note?: string; lines: StockLines }) =>
+    tasks: (projectId: string) => request<BookableTask[]>(`/api/v1/inventory/projects/${projectId}/tasks`),
+    issue: (body: { storeId: string; projectId: string; costCodeId?: string; taskId?: string | null; movedOn: string; issuedTo?: string; note?: string; lines: StockLines }) =>
       post<{ document: string; total: string }>('/api/v1/inventory/issues', body),
-    returnStock: (body: { storeId: string; projectId: string; costCodeId: string; movedOn: string; note?: string; lines: StockLines }) =>
+    returnStock: (body: { storeId: string; projectId: string; costCodeId?: string; taskId?: string | null; movedOn: string; note?: string; lines: StockLines }) =>
       post<{ document: string; total: string }>('/api/v1/inventory/returns', body),
     transfer: (body: { fromStoreId: string; toStoreId: string; movedOn: string; note?: string; lines: StockLines }) => post<{ document: string }>('/api/v1/inventory/transfers', body),
     count: (body: { storeId: string; countedOn: string; reason: string; lines: { itemId: string; countedQuantity: string }[] }) =>
@@ -1948,10 +1997,11 @@ export const api = {
     updateAsset: (id: string, body: AssetInput) => patch<AssetDetail>(`/api/v1/plant/assets/${id}`, body),
     move: (id: string, body: { projectId: string | null; movedOn: string; note?: string }) => post<AssetDetail>(`/api/v1/plant/assets/${id}/move`, body),
     meter: (id: string, body: { readOn: string; reading: string }) => post<AssetDetail>(`/api/v1/plant/assets/${id}/meter`, body),
-    usage: (id: string, body: { projectId: string; costCodeId: string; usedOn: string; quantity: string; operatorName?: string; note?: string }) =>
+    usage: (id: string, body: { projectId: string; costCodeId?: string; taskId?: string | null; usedOn: string; quantity: string; operatorName?: string; note?: string }) =>
       post<AssetDetail>(`/api/v1/plant/assets/${id}/usage`, body),
     dispose: (id: string, body: { disposedOn: string; reason: string }) => post<AssetDetail>(`/api/v1/plant/assets/${id}/dispose`, body),
     costCodes: (projectId: string) => request<{ id: string; code: string; description: string }[]>(`/api/v1/plant/projects/${projectId}/cost-codes`),
+    tasks: (projectId: string) => request<BookableTask[]>(`/api/v1/plant/projects/${projectId}/tasks`),
     addPlan: (id: string, body: { description: string; intervalMeter?: string | null; intervalDays?: number | null; lastDoneOn?: string | null; lastDoneMeter?: string | null }) =>
       post<AssetDetail>(`/api/v1/plant/assets/${id}/plans`, body),
     updatePlan: (planId: string, body: { isActive?: boolean }) => patch<AssetDetail>(`/api/v1/plant/plans/${planId}`, body),
@@ -2002,8 +2052,9 @@ export const api = {
     decideLeave: (id: string, decision: 'approved' | 'rejected', note?: string) => post<LeaveRequest>(`/api/v1/payroll/leave/${id}/decide`, { decision, note }),
     cancelLeave: (id: string) => post<LeaveRequest>(`/api/v1/payroll/leave/${id}/cancel`, {}),
     costCodes: (projectId: string) => request<{ id: string; code: string; description: string }[]>(`/api/v1/payroll/projects/${projectId}/cost-codes`),
+    tasks: (projectId: string) => request<BookableTask[]>(`/api/v1/payroll/projects/${projectId}/tasks`),
     timesheets: (q: { from?: string; to?: string; projectId?: string; status?: string } = {}) => request<TimeEntry[]>(`/api/v1/payroll/timesheets${qs(q)}`),
-    captureTime: (entries: { employeeId: string; projectId: string; costCodeId: string; workDate: string; normalHours?: string; overtimeHours?: string; sundayHours?: string; note?: string }[]) =>
+    captureTime: (entries: { employeeId: string; projectId: string; costCodeId?: string; taskId?: string | null; workDate: string; normalHours?: string; overtimeHours?: string; sundayHours?: string; note?: string }[]) =>
       post<{ captured: number }>('/api/v1/payroll/timesheets', { entries }),
     approveTime: (ids: string[]) => post<{ approved: number; skipped: number }>('/api/v1/payroll/timesheets/approve', { ids }),
     rejectTime: (ids: string[]) => post<{ rejected: number; skipped: number }>('/api/v1/payroll/timesheets/reject', { ids }),

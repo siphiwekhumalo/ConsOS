@@ -5,7 +5,8 @@ import { useAsync } from '../../lib/useAsync';
 import { date, sentence, zar } from '../../lib/format';
 import { FormDialog } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Stat, Table, Td, Th, Tr } from '../../components/ui';
-import { today, useCostCodes } from './shared';
+import { today } from './shared';
+import { TaskAndCostCode, useBookingTargets } from '../../components/TaskBooking';
 
 const MANAGERS = ['owner', 'admin', 'project_manager', 'finance'];
 const CATEGORIES: StockCategory[] = ['material', 'consumable', 'ppe', 'spares', 'tools'];
@@ -312,21 +313,20 @@ function StoreDialog({ open, onClose, projects, onSaved }: { open: boolean; onCl
 
 /** Issue to a project, return from a project, or transfer between stores. */
 function MoveDialog({ mode, onClose, stores, items, projects, onDone }: { mode: Move | null; onClose: () => void; stores: StoreRecord[]; items: StockItem[]; projects: Project[]; onDone: (msg: string) => void }) {
-  const [head, setHead] = useState({ storeId: '', toStoreId: '', projectId: '', costCodeId: '', movedOn: today(), issuedTo: '', note: '' });
+  const [head, setHead] = useState({ storeId: '', toStoreId: '', projectId: '', taskId: '', costCodeId: '', movedOn: today(), issuedTo: '', note: '' });
   const [lines, setLines] = useState<{ itemId: string; quantity: string }[]>([{ itemId: '', quantity: '' }]);
   const [stock, setStock] = useState<StockBalance[]>([]);
-  const { codes, ensure } = useCostCodes();
 
   useEffect(() => {
     if (!mode) return;
-    setHead({ storeId: stores[0]?.id ?? '', toStoreId: '', projectId: '', costCodeId: '', movedOn: today(), issuedTo: '', note: '' });
+    setHead({ storeId: stores[0]?.id ?? '', toStoreId: '', projectId: '', taskId: '', costCodeId: '', movedOn: today(), issuedTo: '', note: '' });
     setLines([{ itemId: '', quantity: '' }]);
   }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const store = stores.find((s) => s.id === head.storeId);
   // A site store only deals with its own project.
   const projectId = store?.kind === 'site' ? store.projectId! : head.projectId;
-  useEffect(() => { if (projectId) ensure(projectId); }, [projectId, ensure]);
+  const { codes, tasks } = useBookingTargets(mode && mode !== 'transfer' ? projectId : '', api.procurement.costCodes, api.inventory.tasks);
   useEffect(() => {
     if (mode && head.storeId) void api.inventory.balances(head.storeId).then(setStock);
   }, [mode, head.storeId]);
@@ -359,7 +359,7 @@ function MoveDialog({ mode, onClose, stores, items, projects, onDone }: { mode: 
           const r = await api.inventory.transfer({ fromStoreId: head.storeId, toStoreId: head.toStoreId, movedOn: head.movedOn, note: head.note || undefined, lines: ls });
           onDone(`Transfer ${r.document} recorded.`);
         } else {
-          const body = { storeId: head.storeId, projectId, costCodeId: head.costCodeId, movedOn: head.movedOn, note: head.note || undefined, lines: ls };
+          const body = { storeId: head.storeId, projectId, taskId: head.taskId || null, costCodeId: head.costCodeId || undefined, movedOn: head.movedOn, note: head.note || undefined, lines: ls };
           const r = mode === 'issue' ? await api.inventory.issue({ ...body, issuedTo: head.issuedTo || undefined }) : await api.inventory.returnStock(body);
           onDone(`${r.document}: ${zar(r.total.replace('-', ''), true)} ${mode === 'issue' ? 'charged to' : 'credited to'} the project.`);
         }
@@ -367,7 +367,7 @@ function MoveDialog({ mode, onClose, stores, items, projects, onDone }: { mode: 
     >
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label={mode === 'transfer' ? 'From store' : mode === 'return' ? 'Into store' : 'From store'}>
-          <Select value={head.storeId} onChange={(e) => { setHead({ ...head, storeId: e.target.value, costCodeId: '' }); setLines([{ itemId: '', quantity: '' }]); }} required>
+          <Select value={head.storeId} onChange={(e) => { setHead({ ...head, storeId: e.target.value, taskId: '', costCodeId: '' }); setLines([{ itemId: '', quantity: '' }]); }} required>
             {stores.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
           </Select>
         </Field>
@@ -384,23 +384,18 @@ function MoveDialog({ mode, onClose, stores, items, projects, onDone }: { mode: 
               {store?.kind === 'site' ? (
                 <Input value={store.projectCode ?? ''} disabled />
               ) : (
-                <Select value={head.projectId} onChange={(e) => setHead({ ...head, projectId: e.target.value, costCodeId: '' })} required>
+                <Select value={head.projectId} onChange={(e) => setHead({ ...head, projectId: e.target.value, taskId: '', costCodeId: '' })} required>
                   <option value="">Choose…</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
                 </Select>
               )}
             </Field>
-            <Field label="Cost code">
-              <Select value={head.costCodeId} onChange={(e) => setHead({ ...head, costCodeId: e.target.value })} required disabled={!projectId}>
-                <option value="">Choose…</option>
-                {(codes[projectId] ?? []).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.description}</option>)}
-              </Select>
-            </Field>
+            <TaskAndCostCode projectId={projectId} codes={codes} tasks={tasks} taskId={head.taskId} costCodeId={head.costCodeId} onChange={(v) => setHead({ ...head, ...v })} />
           </>
         )}
         <Field label="Date"><Input type="date" value={head.movedOn} max={today()} onChange={(e) => setHead({ ...head, movedOn: e.target.value })} required /></Field>
         {mode === 'issue' && <Field label="Issued to (crew or person)"><Input value={head.issuedTo} onChange={(e) => setHead({ ...head, issuedTo: e.target.value })} maxLength={100} /></Field>}
-        <Field label="Note" className={mode === 'issue' ? undefined : 'sm:col-span-2'}><Input value={head.note} onChange={(e) => setHead({ ...head, note: e.target.value })} maxLength={500} /></Field>
+        <Field label="Note" className={mode === 'return' ? undefined : 'sm:col-span-3'}><Input value={head.note} onChange={(e) => setHead({ ...head, note: e.target.value })} maxLength={500} /></Field>
       </div>
       <div className="space-y-2">
         {outbound && head.storeId && stock.length === 0 && <p className="text-sm text-ink-3">This store has no stock.</p>}

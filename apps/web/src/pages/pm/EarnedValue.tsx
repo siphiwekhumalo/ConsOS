@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Coins, Gauge, Target, Timer } from 'lucide-react';
-import { api, type EarnedValue as Ev } from '../../api';
+import { api, type EarnedValue as Ev, type TaskCostDetail, type TaskCosts } from '../../api';
 import { date, plural, zar, zarCompact } from '../../lib/format';
-import { Alert, Button, Card, CardHeader, Field, Input, Skeleton, Stat, StatusPill, Table, Td, Th, Tr, cx, errorMessage } from '../../components/ui';
+import { Alert, Button, Card, CardHeader, Dialog, Field, Input, Skeleton, Stat, StatusPill, Table, Td, Th, Tr, cx, errorMessage } from '../../components/ui';
 import { ChartCard, TrendChart } from '../../components/charts';
 import { Empty, today, type PmCtx } from './shared';
 
@@ -120,6 +120,125 @@ export function EarnedValue({ ctx, onProject }: { ctx: PmCtx; onProject: (id: st
             </Card>
           )}
         </>
+      )}
+      <ByTask ctx={ctx} />
+    </div>
+  );
+}
+
+const FLAG = { over_budget: { status: 'critical', label: 'Over budget' }, overrunning: { status: 'warning', label: 'Spending ahead' } } as const;
+
+/** Actual cost booked to each task (time, plant, stores), against its budget and progress. */
+function ByTask({ ctx }: { ctx: PmCtx }) {
+  const [d, setD] = useState<TaskCosts>();
+  const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    setD(undefined);
+    setError(null);
+    if (ctx.projectId) void api.pm.taskCosts(ctx.projectId).then(setD, (e) => setError(errorMessage(e)));
+  }, [ctx.projectId, ctx.version]);
+  if (error) return <Alert>{error}</Alert>;
+  if (!d) return <Skeleton className="h-48" />;
+  const rows = d.tasks.filter((t) => Number(t.budget) > 0 || Number(t.actual) !== 0 || Number(t.hours) > 0);
+  const t = d.totals;
+  return (
+    <Card padded={false}>
+      <div className="p-5 pb-4">
+        <CardHeader
+          title="Cost by task"
+          subtitle={`Time, plant and stores booked to each task. ${Number(t.untasked) ? `${zar(t.untasked)} of project cost is on cost codes but not on a task${t.taskedPercent === null ? '' : ` (${t.taskedPercent}% is on tasks)`}.` : 'All project cost is booked to tasks.'}`}
+        />
+      </div>
+      {rows.length === 0 ? (
+        <div className="px-5 pb-5"><Empty>Nothing booked to a task yet. Pick a task when capturing time, logging plant or issuing stores.</Empty></div>
+      ) : (
+        <Table>
+          <thead><tr><Th>Task</Th><Th right>Budget</Th><Th right>Done</Th><Th right>Earned</Th><Th right>Labour</Th><Th right>Plant</Th><Th right>Materials</Th><Th right>Actual</Th><Th right>Variance</Th><Th right>CPI</Th><Th right>Hours</Th><Th /></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <Tr key={r.id} onClick={() => setOpenId(r.id)} className="cursor-pointer">
+                <Td className="min-w-[16rem]"><span className="font-medium">{r.title}</span><div className="font-mono text-xs text-ink-3">{r.ref}{r.costCode ? ` · cost code ${r.costCode}` : ''}</div></Td>
+                <Td right>{Number(r.budget) ? zar(r.budget) : '—'}</Td>
+                <Td right>{r.percent}%</Td>
+                <Td right>{zar(r.earned)}</Td>
+                <Td right>{zar(r.byCategory.labour)}</Td>
+                <Td right>{zar(r.byCategory.plant)}</Td>
+                <Td right>{zar(r.byCategory.material)}</Td>
+                <Td right className="font-medium">{zar(r.actual)}</Td>
+                <Td right className={Number(r.variance) < 0 ? 'text-critical-ink' : undefined}>{Number(r.budget) ? signed(r.variance) : '—'}</Td>
+                <Td right className={tone(r.cpi)}>{idx(r.cpi)}</Td>
+                <Td right>
+                  {Number(r.hours).toString()}{r.estimateHours ? <span className="text-ink-3"> / {Number(r.estimateHours)}</span> : null}
+                  {Number(r.hoursNotCosted) > 0 && <div className="text-xs text-ink-3">{Number(r.hoursNotCosted)} h not yet costed</div>}
+                </Td>
+                <Td>{r.flag && <StatusPill status={FLAG[r.flag].status}>{FLAG[r.flag].label}</StatusPill>}</Td>
+              </Tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <Tr>
+              <Td className="font-semibold">Total</Td>
+              <Td right className="font-semibold">{zar(t.budget)}</Td>
+              <Td />
+              <Td right className="font-semibold">{zar(t.earned)}</Td>
+              <Td /><Td /><Td />
+              <Td right className="font-semibold">{zar(t.actual)}</Td>
+              <Td right className={cx('font-semibold', Number(t.variance) < 0 && 'text-critical-ink')}>{signed(t.variance)}</Td>
+              <Td right className={tone(t.cpi)}>{idx(t.cpi)}</Td>
+              <Td right className="font-semibold">{Number(t.hours)}</Td>
+              <Td />
+            </Tr>
+          </tfoot>
+        </Table>
+      )}
+      <p className="px-5 py-3 text-xs text-ink-3">Labour is costed when the month’s payroll is finalised; until then its hours show as not yet costed. Stores returns are credited to the task.</p>
+      <TaskCostDialog id={openId} onClose={() => setOpenId(null)} onOpenTask={(id) => { setOpenId(null); ctx.openTask(id); }} />
+    </Card>
+  );
+}
+
+/** Everything booked to one task. */
+export function TaskCostDialog({ id, onClose, onOpenTask }: { id: string | null; onClose: () => void; onOpenTask?: (id: string) => void }) {
+  const [d, setD] = useState<TaskCostDetail>();
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setD(undefined);
+    setError(null);
+    if (id) void api.pm.taskCostDetail(id).then(setD, (e) => setError(errorMessage(e)));
+  }, [id]);
+  const s = d?.summary;
+  return (
+    <Dialog open={id !== null} onClose={onClose} title={s ? `${s.ref} · ${s.title}` : 'Task costs'} description={s ? `Budget ${zar(s.budget)} · ${s.percent}% done · actual ${zar(s.actual)}` : undefined} wide>
+      {error && <Alert>{error}</Alert>}
+      {!d && !error && <Skeleton className="h-48" />}
+      {d && s && (
+        <div className="space-y-5 text-sm">
+          <div className="grid gap-3 sm:grid-cols-4">
+            <Figure label="Earned" value={zar(s.earned)} hint={`${s.percent}% of the budget`} />
+            <Figure label="Actual" value={zar(s.actual)} hint={s.spentPercent === null ? 'no budget' : `${s.spentPercent}% of the budget`} />
+            <Figure label="Variance" value={<span className={Number(s.variance) < 0 ? 'text-critical-ink' : undefined}>{signed(s.variance)}</span>} hint="budget less actual" />
+            <Figure label="Hours" value={`${Number(s.hours)}${s.estimateHours ? ` / ${Number(s.estimateHours)}` : ''}`} hint={Number(s.hoursNotCosted) ? `${Number(s.hoursNotCosted)} h not yet costed` : 'all costed'} />
+          </div>
+          <Section title="Time" empty="No time booked." rows={d.time} render={(r) => <><span>{date(r.workDate)} · {r.employee}</span><span className="text-ink-3">{r.status === 'approved' ? '' : `${r.status} · `}{r.hours} h</span></>} />
+          <Section title="Plant" empty="No plant booked." rows={d.plant} render={(r) => <><span>{date(r.usedOn)} · {r.assetNo} {r.asset}{r.operatorName ? ` (${r.operatorName})` : ''}</span><span className="text-ink-3">{Number(r.quantity)} {r.rateUnit}{Number(r.quantity) === 1 ? '' : 's'} · {zar(r.amount)}</span></>} />
+          <Section title="Stores" empty="No stores issued." rows={d.stores} render={(r) => <><span>{date(r.movedOn)} · {r.kind === 'issue' ? 'Issued' : 'Returned'} {Math.abs(Number(r.quantity))} {r.unit} {r.item}</span><span className="text-ink-3">{r.value === null ? '—' : zar(r.value)}</span></>} />
+          {d.other.length > 0 && <Section title="Other costs" empty="" rows={d.other} render={(r) => <><span>{date(r.entryDate)} · {r.description}</span><span className="text-ink-3">{zar(r.amount)}</span></>} />}
+          {onOpenTask && <Button variant="secondary" size="sm" onClick={() => onOpenTask(s.id)}>Open the task</Button>}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function Section<R extends { id: string }>({ title, empty, rows, render }: { title: string; empty: string; rows: R[]; render: (r: R) => React.ReactNode }) {
+  return (
+    <div>
+      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">{title}{rows.length ? ` · ${rows.length}` : ''}</h4>
+      {rows.length === 0 ? <p className="text-ink-3">{empty}</p> : (
+        <ul className="divide-y divide-line">
+          {rows.map((r) => <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">{render(r)}</li>)}
+        </ul>
       )}
     </div>
   );
