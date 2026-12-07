@@ -1265,7 +1265,9 @@ export interface Contact {
 
 export interface CrmActivity {
   id: string;
-  customerId: string;
+  customerId: string | null;
+  leadId?: string | null;
+  assignedTo?: string | null;
   customerName?: string;
   opportunityId: string | null;
   kind: 'call' | 'meeting' | 'email' | 'site_visit' | 'note';
@@ -1305,6 +1307,12 @@ export interface Opportunity {
   competitor: string | null;
   closedAt: string | null;
   updatedAt: string;
+  forecastCategory: ForecastCategory | null;
+  effectiveForecastCategory?: ForecastCategory | 'closed';
+  nextStep: string | null;
+  campaignId: string | null;
+  leadId: string | null;
+  createdAt: string;
   estimate?: { id: string; ref: string; stage: string; projectId: string | null } | null;
   project?: { id: string; code: string; name: string } | null;
   activities?: CrmActivity[];
@@ -1316,6 +1324,13 @@ export interface CrmAccount extends Party {
   website: string | null;
   accountManagerId: string | null;
   notes: string;
+  parentId: string | null;
+  accountType: CrmAccountType;
+  annualRevenue: string | null;
+  employees: number | null;
+  parent?: { id: string; name: string } | null;
+  children?: { id: string; name: string; accountType: CrmAccountType; openValue: string }[];
+  groupOpenValue?: string;
   contacts: number | Contact[];
   openOpportunities?: number;
   openValue?: string;
@@ -1333,7 +1348,193 @@ export interface CrmDashboard {
   followUps: (CrmActivity & { customerName: string })[];
 }
 
-export type OppInput = Partial<Pick<Opportunity, 'customerId' | 'contactId' | 'title' | 'description' | 'source' | 'estimatedValue' | 'probability' | 'tenderRef' | 'briefingOn' | 'closingAt' | 'expectedAwardOn' | 'cidbGradeRequired' | 'bbbeeLevelRequired'>> & { stage?: 'lead' | 'qualifying' };
+export type OppInput = Partial<Pick<Opportunity, 'customerId' | 'contactId' | 'title' | 'description' | 'source' | 'estimatedValue' | 'probability' | 'tenderRef' | 'briefingOn' | 'closingAt' | 'expectedAwardOn' | 'cidbGradeRequired' | 'bbbeeLevelRequired' | 'forecastCategory' | 'nextStep' | 'campaignId'>> & { stage?: 'lead' | 'qualifying' };
+
+// ------------------------------------------------------------------ CRM sales (leads, campaigns, forecast)
+
+export type ForecastCategory = 'pipeline' | 'best_case' | 'commit' | 'omitted';
+export type CrmAccountType = 'prospect' | 'customer' | 'partner' | 'competitor';
+export type LeadStatus = 'new' | 'working' | 'nurturing' | 'unqualified' | 'converted';
+
+export interface Lead {
+  id: string;
+  number: string;
+  fullName: string;
+  company: string;
+  jobTitle: string | null;
+  email: string | null;
+  phone: string | null;
+  website: string | null;
+  sector: string | null;
+  province: string | null;
+  source: string;
+  status: LeadStatus;
+  rating: 'hot' | 'warm' | 'cold' | null;
+  estimatedValue: string | null;
+  description: string;
+  ownerId: string;
+  ownerName: string;
+  campaignId: string | null;
+  campaignName?: string | null;
+  unqualifiedReason: string | null;
+  marketingOptOut: boolean;
+  convertedAt: string | null;
+  convertedCustomerId: string | null;
+  convertedContactId: string | null;
+  convertedOpportunityId: string | null;
+  lastActivity?: string | null;
+  score: number;
+  grade: 'A' | 'B' | 'C' | 'D';
+  createdAt: string;
+  updatedAt: string;
+}
+export interface Duplicate {
+  kind: 'account' | 'contact' | 'lead';
+  id: string;
+  name: string;
+  company?: string | null;
+  email?: string | null;
+  match: number;
+  why: string;
+}
+export interface LeadDetail extends Omit<Lead, 'score' | 'grade'> {
+  score: { score: number; grade: 'A' | 'B' | 'C' | 'D'; reasons: { points: number; why: string }[] };
+  campaign: { id: string; name: string } | null;
+  activities: CrmActivity[];
+  campaigns: { id: string; campaignId: string; campaignName: string; status: string; respondedOn: string | null }[];
+  duplicates: Duplicate[];
+}
+export type LeadInput = Partial<Pick<Lead, 'fullName' | 'company' | 'jobTitle' | 'email' | 'phone' | 'website' | 'sector' | 'province' | 'source' | 'rating' | 'estimatedValue' | 'description' | 'ownerId' | 'campaignId' | 'marketingOptOut'>>;
+
+export interface CampaignResults {
+  members: number;
+  responded: number;
+  responseRate: string | null;
+  leads: number;
+  convertedLeads: number;
+  opportunities: number;
+  pipelineValue: string;
+  won: number;
+  wonValue: string;
+  cost: string;
+  roi: string | null;
+  costPerLead: string | null;
+}
+export interface Campaign {
+  id: string;
+  name: string;
+  kind: string;
+  status: 'planned' | 'active' | 'completed' | 'aborted';
+  startsOn: string | null;
+  endsOn: string | null;
+  budgetedCost: string | null;
+  actualCost: string | null;
+  expectedRevenue: string | null;
+  description: string;
+  ownerId: string;
+  ownerName: string;
+  results: CampaignResults;
+}
+export interface CampaignDetail extends Campaign {
+  members: { id: string; leadId: string | null; contactId: string | null; status: 'planned' | 'sent' | 'responded' | 'attended'; respondedOn: string | null; name: string; company: string; kind: 'lead' | 'contact' }[];
+  opportunities: { id: string; number: string; title: string; stage: OppStage; estimatedValue: string | null; awardedValue: string | null }[];
+}
+export type CampaignInput = Partial<Pick<Campaign, 'name' | 'kind' | 'status' | 'startsOn' | 'endsOn' | 'budgetedCost' | 'actualCost' | 'expectedRevenue' | 'description' | 'ownerId'>>;
+
+export interface ContactRole {
+  id: string;
+  contactId: string;
+  role: 'decision_maker' | 'economic_buyer' | 'technical_evaluator' | 'influencer' | 'procurement' | 'site_contact' | 'other';
+  isPrimary: boolean;
+  fullName: string;
+  jobTitle: string | null;
+  email: string | null;
+  phone: string | null;
+}
+export interface OppInsights {
+  forecastCategory: ForecastCategory | 'closed';
+  nextStep: string | null;
+  campaign: { id: string; name: string } | null;
+  contactRoles: ContactRole[];
+  accountContacts: { id: string; fullName: string; jobTitle: string | null }[];
+  history: { id: number; fromStage: OppStage | null; toStage: OppStage; amount: string | null; probability: number | null; changedAt: string; by: string | null; daysInStage: number }[];
+  ageDays: number;
+}
+export interface CrmTask extends CrmActivity {
+  leadLabel: string | null;
+  assignee: string | null;
+}
+export interface ForecastCell {
+  period?: string;
+  closed: string;
+  commit: string;
+  bestCase: string;
+  pipeline: string;
+  quota: string;
+  attainment: string | null;
+  gap: string;
+  count?: number;
+}
+export interface Forecast {
+  periods: string[];
+  team: { months: ForecastCell[]; total: ForecastCell };
+  owners: { ownerId: string; ownerName: string; months: ForecastCell[]; total: ForecastCell }[];
+  undated: { id: string; number: string; title: string; ownerName: string }[];
+}
+export interface WinLossRow {
+  key: string;
+  won: number;
+  lost: number;
+  noBid: number;
+  wonValue: string;
+  lostValue: string;
+  winRate: string | null;
+  avgDaysToWin: number | null;
+}
+export interface CrmReports {
+  since: string;
+  funnel: { stage: OppStage; reached: number; toNext: string | null }[];
+  velocity: { openCount: number; winRate: string | null; avgWonValue: string | null; avgCycleDays: number | null; perDay: string | null; perMonth: string | null };
+  winLoss: { source: WinLossRow[]; sector: WinLossRow[]; competitor: WinLossRow[]; owner: WinLossRow[] };
+  lossReasons: { reason: string; count: number }[];
+  leadSources: { source: string; total: number; converted: number; unqualified: number; conversionRate: string | null }[];
+  openByStage: { stage: OppStage; count: number }[];
+}
+export interface AssignmentRule {
+  id: string;
+  name: string;
+  priority: number;
+  sectors: string[];
+  provinces: string[];
+  sources: string[];
+  assignees: string[];
+  isActive: boolean;
+}
+export interface ViewFilters {
+  search?: string;
+  status?: string[];
+  stage?: string[];
+  owner?: string;
+  sector?: string[];
+  province?: string[];
+  source?: string[];
+  rating?: string[];
+  accountType?: string[];
+  forecastCategory?: string[];
+  minValue?: string;
+  maxValue?: string;
+  closingWithinDays?: number;
+  idleDays?: number;
+}
+export interface SavedView {
+  id: string;
+  object: 'leads' | 'opportunities' | 'accounts';
+  name: string;
+  filters: ViewFilters;
+  isShared: boolean;
+  ownerName: string;
+  mine: boolean;
+}
 
 export interface FormulaResult {
   ok: boolean;
@@ -1828,7 +2029,41 @@ export const api = {
     addContact: (id: string, body: Partial<Contact> & { fullName: string }) => post<CrmAccount>(`/api/v1/crm/accounts/${id}/contacts`, body),
     updateContact: (contactId: string, body: Partial<Contact>) => patch<CrmAccount>(`/api/v1/crm/contacts/${contactId}`, body),
     deleteContact: (contactId: string) => request<CrmAccount>(`/api/v1/crm/contacts/${contactId}`, { method: 'DELETE' }),
-    opportunities: (stage?: OppStage) => request<Opportunity[]>(`/api/v1/crm/opportunities${qs({ stage })}`),
+    opportunities: (stage?: OppStage, filters?: ViewFilters) =>
+      request<Opportunity[]>(`/api/v1/crm/opportunities${qs({ stage, filters: filters && Object.keys(filters).length ? JSON.stringify(filters) : undefined })}`),
+    leads: (filters?: ViewFilters) => request<Lead[]>(`/api/v1/crm/leads${qs({ filters: filters && Object.keys(filters).length ? JSON.stringify(filters) : undefined })}`),
+    lead: (id: string) => request<LeadDetail>(`/api/v1/crm/leads/${id}`),
+    addLead: (body: LeadInput & { fullName: string; company: string }) => post<LeadDetail>('/api/v1/crm/leads', body),
+    updateLead: (id: string, body: LeadInput) => patch<LeadDetail>(`/api/v1/crm/leads/${id}`, body),
+    leadStatus: (id: string, status: Exclude<LeadStatus, 'converted'>, reason?: string) => post<LeadDetail>(`/api/v1/crm/leads/${id}/status`, { status, reason }),
+    convertLead: (id: string, body: { accountId?: string; contactId?: string; opportunity?: { title: string; estimatedValue?: string | null; expectedAwardOn?: string | null } | null }) =>
+      post<{ leadId: string; accountId: string; contactId: string; opportunityId: string | null }>(`/api/v1/crm/leads/${id}/convert`, body),
+    checkDuplicates: (company: string, email?: string | null, excludeLeadId?: string) => post<Duplicate[]>('/api/v1/crm/leads/check-duplicates', { company, email, excludeLeadId }),
+    massUpdateLeads: (body: { ids: string[]; ownerId?: string; status?: 'working' | 'nurturing' }) => post<{ updated: number; skipped: number }>('/api/v1/crm/leads/mass-update', body),
+    importLeads: (csv: string, dryRun: boolean, campaignId?: string | null) =>
+      post<{ rows: number; errors: string[]; likelyDuplicates: string[]; applied: boolean; added: number }>('/api/v1/crm/leads/import', { csv, dryRun, campaignId }),
+    tasks: (scope?: 'all') => request<CrmTask[]>(`/api/v1/crm/tasks${qs({ scope })}`),
+    insights: (id: string) => request<OppInsights>(`/api/v1/crm/opportunities/${id}/insights`),
+    addContactRole: (id: string, body: { contactId: string; role: ContactRole['role']; isPrimary?: boolean }) => post<ContactRole>(`/api/v1/crm/opportunities/${id}/contact-roles`, body),
+    removeContactRole: (roleId: string) => request<{ ok: true }>(`/api/v1/crm/contact-roles/${roleId}`, { method: 'DELETE' }),
+    campaigns: () => request<Campaign[]>('/api/v1/crm/campaigns'),
+    campaign: (id: string) => request<CampaignDetail>(`/api/v1/crm/campaigns/${id}`),
+    addCampaign: (body: CampaignInput & { name: string }) => post<CampaignDetail>('/api/v1/crm/campaigns', body),
+    updateCampaign: (id: string, body: CampaignInput) => patch<CampaignDetail>(`/api/v1/crm/campaigns/${id}`, body),
+    addCampaignMembers: (id: string, body: { leadIds?: string[]; contactIds?: string[] }) => post<{ added: number; alreadyMembers: number; optedOut: number; notFound: number }>(`/api/v1/crm/campaigns/${id}/members`, body),
+    updateCampaignMember: (memberId: string, status: CampaignDetail['members'][number]['status']) => patch<unknown>(`/api/v1/crm/campaign-members/${memberId}`, { status }),
+    removeCampaignMember: (memberId: string) => request<{ ok: true }>(`/api/v1/crm/campaign-members/${memberId}`, { method: 'DELETE' }),
+    forecast: (from?: string, months?: number) => request<Forecast>(`/api/v1/crm/forecast${qs({ from, months: months ? String(months) : undefined })}`),
+    quotas: (year?: string) => request<{ year: string; people: { id: string; fullName: string; role: Role }[]; quotas: { userId: string; period: string; amount: string }[] }>(`/api/v1/crm/quotas${qs({ year })}`),
+    setQuotas: (quotas: { userId: string; period: string; amount: string }[]) => request<{ saved: number }>('/api/v1/crm/quotas', { method: 'PUT', body: JSON.stringify({ quotas }) }),
+    reports: (from?: string) => request<CrmReports>(`/api/v1/crm/reports${qs({ from })}`),
+    rules: () => request<AssignmentRule[]>('/api/v1/crm/assignment-rules'),
+    addRule: (body: Omit<AssignmentRule, 'id'>) => post<AssignmentRule>('/api/v1/crm/assignment-rules', body),
+    updateRule: (id: string, body: Partial<Omit<AssignmentRule, 'id'>>) => patch<AssignmentRule>(`/api/v1/crm/assignment-rules/${id}`, body),
+    deleteRule: (id: string) => request<{ ok: true }>(`/api/v1/crm/assignment-rules/${id}`, { method: 'DELETE' }),
+    views: (object: SavedView['object']) => request<SavedView[]>(`/api/v1/crm/views${qs({ object })}`),
+    addView: (body: { object: SavedView['object']; name: string; filters: ViewFilters; isShared?: boolean }) => post<SavedView>('/api/v1/crm/views', body),
+    deleteView: (id: string) => request<{ ok: true }>(`/api/v1/crm/views/${id}`, { method: 'DELETE' }),
     opportunity: (id: string) => request<Opportunity>(`/api/v1/crm/opportunities/${id}`),
     addOpportunity: (body: OppInput) => post<Opportunity>('/api/v1/crm/opportunities', body),
     updateOpportunity: (id: string, body: OppInput) => patch<Opportunity>(`/api/v1/crm/opportunities/${id}`, body),
@@ -1837,7 +2072,7 @@ export const api = {
     startEstimate: (id: string) => post<Opportunity>(`/api/v1/crm/opportunities/${id}/estimate`, {}),
     linkProject: (id: string, projectId: string) => post<Opportunity>(`/api/v1/crm/opportunities/${id}/project`, { projectId }),
     activities: (customerId?: string) => request<CrmActivity[]>(`/api/v1/crm/activities${qs({ customerId })}`),
-    addActivity: (body: { customerId: string; opportunityId?: string | null; kind: CrmActivity['kind']; occurredOn: string; summary: string; nextStep?: string | null; followUpOn?: string | null }) =>
+    addActivity: (body: { customerId?: string | null; leadId?: string | null; assignedTo?: string | null; opportunityId?: string | null; kind: CrmActivity['kind']; occurredOn: string; summary: string; nextStep?: string | null; followUpOn?: string | null }) =>
       post<CrmActivity>('/api/v1/crm/activities', body),
     followUpDone: (id: string) => post<CrmActivity>(`/api/v1/crm/activities/${id}/done`, {}),
   },

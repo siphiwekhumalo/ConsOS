@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { Award, Building2, CalendarClock, LayoutDashboard, Phone, Plus, Target, Trash2, TrendingUp } from 'lucide-react';
-import { api, type CrmAccount, type CrmActivity, type Me, type OppStage, type Opportunity } from '../../api';
+import { Award, BarChart3, Building2, CalendarClock, CheckSquare, Flame, Gauge, LayoutDashboard, Megaphone, Phone, Plus, Route, Target, Trash2, TrendingUp } from 'lucide-react';
+import { api, type CrmAccountType, type CrmAccount, type CrmActivity, type Me, type OppStage, type Opportunity } from '../../api';
+import { ActivityForm, CampaignsTab, ForecastTab, LeadsTab, OppSalesPanel, ReportsTab, RoutingTab, TasksTab } from './Sales';
 import { useAsync } from '../../lib/useAsync';
 import { useSection } from '../../lib/section';
 import { BarList, ChartCard, ORDINAL } from '../../components/charts';
@@ -10,7 +11,9 @@ import { date, dateTime, plural, sentence, zar } from '../../lib/format';
 import { AmountInput, FormPanel, useAction } from '../../components/forms';
 import { Alert, Badge, Button, Card, CardHeader, Dialog, EmptyState, Field, Input, PageHeader, Select, Skeleton, Stat, StatusPill, Table, Tabs, Td, Textarea, Th, Tr, cx } from '../../components/ui';
 
-type Tab = 'pipeline' | 'clients' | 'activities' | 'closed';
+type Tab = 'leads' | 'pipeline' | 'clients' | 'tasks' | 'campaigns' | 'forecast' | 'reports' | 'activities' | 'closed' | 'routing';
+const ACCOUNT_TYPES: CrmAccountType[] = ['prospect', 'customer', 'partner', 'competitor'];
+const CATEGORY_SHORT: Record<string, string> = { pipeline: 'Pipeline', best_case: 'Best case', commit: 'Commit', omitted: 'Omitted', closed: 'Closed' };
 const OPEN: OppStage[] = ['lead', 'qualifying', 'tendering', 'submitted'];
 const NEXT: Partial<Record<OppStage, OppStage[]>> = {
   lead: ['qualifying', 'no_bid'],
@@ -38,6 +41,19 @@ export function Crm({ me }: { me: Me }) {
   const [newAccount, setNewAccount] = useState(false);
   const reload = () => void Promise.all([dash.reload(), opps.reload(), accounts.reload()]);
   const d = dash.data;
+  const allowed = (s: Tab) => s !== 'routing' || (me.permissions?.includes('crm.settings') ?? false) || (me.permissions?.includes('crm.edit') ?? false);
+  const [dragging, setDragging] = useState<Opportunity | null>(null);
+  const moveAction = useAction();
+  const dropOn = (stage: OppStage) => {
+    const o = dragging;
+    setDragging(null);
+    if (!o || o.stage === stage) return;
+    if (!NEXT[o.stage]?.includes(stage)) {
+      moveAction.run(async () => { throw new Error(`${o.number} cannot move from ${sentence(o.stage).toLowerCase()} to ${sentence(stage).toLowerCase()}`); });
+      return;
+    }
+    void moveAction.run(async () => { await api.crm.transition(o.id, { to: stage }); reload(); });
+  };
 
   return (
     <div>
@@ -57,10 +73,16 @@ export function Crm({ me }: { me: Me }) {
         onChange={setTab}
         tabs={[
           { id: '', label: 'Overview', icon: LayoutDashboard },
+          { id: 'leads', label: 'Leads', icon: Flame },
           { id: 'pipeline', label: 'Pipeline', icon: Target, count: opps.data?.filter((o) => OPEN.includes(o.stage)).length },
-          { id: 'clients', label: 'Clients', icon: Building2, count: accounts.data?.length },
+          { id: 'clients', label: 'Accounts', icon: Building2, count: accounts.data?.length },
+          { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+          { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
+          { id: 'forecast', label: 'Forecast', icon: Gauge },
+          { id: 'reports', label: 'Reports', icon: BarChart3 },
           { id: 'activities', label: 'Activity log', icon: Phone },
           { id: 'closed', label: 'Won and lost', icon: Award, count: opps.data?.filter((o) => !OPEN.includes(o.stage)).length },
+          ...(allowed('routing') ? [{ id: 'routing' as const, label: 'Lead routing', icon: Route }] : []),
         ]}
       />
       {opps.error && <Alert>{opps.error}</Alert>}
@@ -112,46 +134,74 @@ export function Crm({ me }: { me: Me }) {
       </div>
       )}
 
+      {tab === 'leads' && <LeadsTab me={me} onOpenOpp={(id) => { reload(); setOppId(id); }} onOpenAccount={(id) => { reload(); setAccountId(id); }} />}
+
       {tab === 'pipeline' && (
-        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
-          {OPEN.map((stage) => {
-            const here = (opps.data ?? []).filter((o) => o.stage === stage);
-            const s = d?.pipeline.stages.find((x) => x.stage === stage);
-            return (
-              <div key={stage} className="rounded-xl border border-line bg-surface-2 p-3">
-                <div className="mb-2 flex items-baseline justify-between px-1">
-                  <span className="text-sm font-semibold capitalize">{stage}</span>
-                  <span className="text-xs text-ink-3">{here.length} · {zar(s?.value ?? '0')}</span>
+        <div className="space-y-3">
+          <p className="text-xs text-ink-3">Drag a card to the next stage. Won, lost and no-bid are recorded from the opportunity, with the value or reason.</p>
+          {moveAction.error && <Alert>{moveAction.error}</Alert>}
+          <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
+            {OPEN.map((stage) => {
+              const here = (opps.data ?? []).filter((o) => o.stage === stage);
+              const s = d?.pipeline.stages.find((x) => x.stage === stage);
+              const canDrop = dragging && dragging.stage !== stage && NEXT[dragging.stage]?.includes(stage);
+              return (
+                <div
+                  key={stage}
+                  onDragOver={(e) => { if (canDrop) e.preventDefault(); }}
+                  onDrop={() => dropOn(stage)}
+                  className={cx('rounded-xl border bg-surface-2 p-3 transition-colors', canDrop ? 'border-brand bg-brand-soft/40' : 'border-line')}
+                >
+                  <div className="mb-2 flex items-baseline justify-between px-1">
+                    <span className="text-sm font-semibold capitalize">{stage}</span>
+                    <span className="text-xs text-ink-3">{here.length} · {zar(s?.value ?? '0')}</span>
+                  </div>
+                  <div className="space-y-2">
+                    {here.length === 0 && <p className="px-1 py-4 text-center text-xs text-ink-3">Nothing here</p>}
+                    {here.map((o) => (
+                      <button
+                        key={o.id}
+                        draggable
+                        onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; setDragging(o); }}
+                        onDragEnd={() => setDragging(null)}
+                        onClick={() => setOppId(o.id)}
+                        className={cx('block w-full cursor-grab rounded-lg border border-line bg-surface p-3 text-left shadow-card hover:border-brand/40', dragging?.id === o.id && 'opacity-50')}
+                      >
+                        <div className="text-sm font-medium text-ink">{o.title}</div>
+                        <div className="text-xs text-ink-3">{o.customerName} · {o.number}</div>
+                        <div className="mt-2 flex items-center justify-between text-xs">
+                          <span className="num font-medium">{o.estimatedValue ? zar(o.estimatedValue) : 'No value yet'}</span>
+                          <span className="text-ink-3">{o.probability}% · {CATEGORY_SHORT[o.effectiveForecastCategory ?? 'pipeline']}</span>
+                        </div>
+                        {o.nextStep && <div className="mt-1 truncate text-xs text-ink-2" title={o.nextStep}>Next: {o.nextStep}</div>}
+                        {o.closingAt && <div className={cx('mt-1 text-xs', new Date(o.closingAt) < new Date() && o.stage !== 'submitted' ? 'text-critical-ink' : 'text-ink-2')}>Closes {dateTime(o.closingAt)}</div>}
+                        {o.ownerName && <div className="mt-1 text-[11px] text-ink-3">{o.ownerName}</div>}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {here.length === 0 && <p className="px-1 py-4 text-center text-xs text-ink-3">Nothing here</p>}
-                  {here.map((o) => (
-                    <button key={o.id} onClick={() => setOppId(o.id)} className="block w-full rounded-lg border border-line bg-surface p-3 text-left shadow-card hover:border-brand/40">
-                      <div className="text-sm font-medium text-ink">{o.title}</div>
-                      <div className="text-xs text-ink-3">{o.customerName} · {o.number}</div>
-                      <div className="mt-2 flex items-center justify-between text-xs">
-                        <span className="num font-medium">{o.estimatedValue ? zar(o.estimatedValue) : 'No value yet'}</span>
-                        <span className="text-ink-3">{o.probability}%</span>
-                      </div>
-                      {o.closingAt && <div className={cx('mt-1 text-xs', new Date(o.closingAt) < new Date() && o.stage !== 'submitted' ? 'text-critical-ink' : 'text-ink-2')}>Closes {dateTime(o.closingAt)}</div>}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
+
+      {tab === 'tasks' && <TasksTab onOpenAccount={setAccountId} />}
+      {tab === 'campaigns' && <CampaignsTab me={me} />}
+      {tab === 'forecast' && <ForecastTab me={me} />}
+      {tab === 'reports' && <ReportsTab />}
+      {tab === 'routing' && <RoutingTab me={me} />}
 
       {tab === 'clients' && (
         <Card padded={false}>
           {accounts.data?.length === 0 ? <EmptyState icon={Building2} title="No clients yet" /> : (
             <Table>
-              <thead><tr><Th>Client</Th><Th>Sector</Th><Th>Province</Th><Th right>Contacts</Th><Th right>Open opportunities</Th><Th>Last activity</Th></tr></thead>
+              <thead><tr><Th>Account</Th><Th>Type</Th><Th>Sector</Th><Th>Province</Th><Th right>Contacts</Th><Th right>Open opportunities</Th><Th>Last activity</Th></tr></thead>
               <tbody>
                 {accounts.data?.map((a) => (
                   <Tr key={a.id} onClick={() => setAccountId(a.id)}>
-                    <Td className="font-medium">{a.name}</Td>
+                    <Td className="font-medium">{a.name}{a.parentId && <div className="text-xs font-normal text-ink-3">part of {accounts.data?.find((p) => p.id === a.parentId)?.name ?? 'a group'}</div>}</Td>
+                    <Td><Badge tone={a.accountType === 'customer' ? 'good' : a.accountType === 'prospect' ? 'brand' : 'neutral'}>{sentence(a.accountType ?? 'customer')}</Badge></Td>
                     <Td className="text-ink-2">{a.sector ? sentence(a.sector) : '—'}</Td>
                     <Td className="text-ink-2">{a.province ?? '—'}</Td>
                     <Td right>{typeof a.contacts === 'number' ? a.contacts : a.contacts.length}</Td>
@@ -188,9 +238,9 @@ export function Crm({ me }: { me: Me }) {
       )}
 
       <OppDialog open={newOpp} accounts={accounts.data ?? []} onClose={() => setNewOpp(false)} onSaved={(o) => { reload(); setOppId(o.id); }} />
-      <AccountDialog open={newAccount} onClose={() => setNewAccount(false)} onSaved={(a) => { reload(); setAccountId(a.id); }} />
+      <AccountDialog open={newAccount} accounts={accounts.data ?? []} onClose={() => setNewAccount(false)} onSaved={(a) => { reload(); setAccountId(a.id); }} />
       <OppDetail id={oppId} me={me} accounts={accounts.data ?? []} onClose={() => setOppId(null)} onChanged={reload} />
-      <AccountDetail id={accountId} onClose={() => setAccountId(null)} onChanged={reload} onOpenOpp={(id) => { setAccountId(null); setOppId(id); }} />
+      <AccountDetail id={accountId} accounts={accounts.data ?? []} onClose={() => setAccountId(null)} onChanged={reload} onOpenOpp={(id) => { setAccountId(null); setOppId(id); }} onOpenAccount={setAccountId} />
     </div>
   );
 }
@@ -225,7 +275,7 @@ function ActivityLog({ onOpen }: { onOpen: (customerId: string) => void }) {
               <span className="w-24 shrink-0 text-ink-3">{date(a.occurredOn)}</span>
               <Badge>{sentence(a.kind)}</Badge>
               <div className="min-w-0 flex-1">
-                <button className="font-medium text-brand hover:underline" onClick={() => onOpen(a.customerId)}>{a.customerName}</button>
+                {a.customerId ? <button className="font-medium text-brand hover:underline" onClick={() => onOpen(a.customerId!)}>{a.customerName}</button> : <span className="font-medium">{a.customerName} <Badge>Lead</Badge></span>}
                 <p className="whitespace-pre-wrap text-ink">{a.summary}</p>
                 {a.nextStep && <p className="text-xs text-ink-2">Next: {a.nextStep}{a.followUpOn ? ` by ${date(a.followUpOn)}` : ''}{a.followUpDone ? ' (done)' : ''}</p>}
               </div>
@@ -240,18 +290,31 @@ function ActivityLog({ onOpen }: { onOpen: (customerId: string) => void }) {
 
 // =========================================================================== dialogs
 
-function AccountDialog({ open, existing, onClose, onSaved }: { open: boolean; existing?: CrmAccount; onClose: () => void; onSaved: (a: CrmAccount) => void }) {
+function AccountDialog({ open, existing, accounts, onClose, onSaved }: { open: boolean; existing?: CrmAccount; accounts: CrmAccount[]; onClose: () => void; onSaved: (a: CrmAccount) => void }) {
   return (
-    <FormPanel open={open} wide title={existing ? `Edit ${existing.name}` : 'New client'} submitLabel={existing ? 'Save' : 'Add client'} onClose={onClose}
-      fields={{ name: existing?.name ?? '', sector: existing?.sector ?? '', province: existing?.province ?? '', vatNumber: existing?.vatNumber ?? '', phone: existing?.phone ?? '', email: existing?.email ?? '', website: existing?.website ?? '', billingAddress: existing?.billingAddress ?? '', notes: existing?.notes ?? '' }}
+    <FormPanel open={open} wide title={existing ? `Edit ${existing.name}` : 'New account'} submitLabel={existing ? 'Save' : 'Add account'} onClose={onClose}
+      fields={{ name: existing?.name ?? '', accountType: (existing?.accountType ?? 'customer') as string, parentId: existing?.parentId ?? '', sector: existing?.sector ?? '', province: existing?.province ?? '', vatNumber: existing?.vatNumber ?? '', phone: existing?.phone ?? '', email: existing?.email ?? '', website: existing?.website ?? '', annualRevenue: existing?.annualRevenue ?? '', employees: existing?.employees != null ? String(existing.employees) : '', billingAddress: existing?.billingAddress ?? '', notes: existing?.notes ?? '' }}
       submit={async (f) => {
-        const body = { name: f.name, sector: f.sector || null, province: f.province || null, vatNumber: f.vatNumber || null, phone: f.phone || null, email: f.email || null, website: f.website || null, billingAddress: f.billingAddress || null, notes: f.notes };
+        const body = {
+          name: f.name, accountType: f.accountType as CrmAccountType, parentId: f.parentId || null, sector: f.sector || null, province: f.province || null, vatNumber: f.vatNumber || null, phone: f.phone || null, email: f.email || null, website: f.website || null,
+          annualRevenue: f.annualRevenue || null, employees: f.employees ? Number(f.employees) : null, billingAddress: f.billingAddress || null, notes: f.notes,
+        };
         onSaved(existing ? await api.crm.updateAccount(existing.id, body) : await api.crm.addAccount(body));
       }}
       render={(f, set) => (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Name" className="sm:col-span-3"><Input value={f.name} onChange={(e) => set({ name: e.target.value })} required maxLength={200} /></Field>
+            <Field label="Type"><Select value={f.accountType} onChange={(e) => set({ accountType: e.target.value })}>{ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{sentence(t)}</option>)}</Select></Field>
+            <Field label="Part of (parent account)" className="sm:col-span-2">
+              <Select value={f.parentId} onChange={(e) => set({ parentId: e.target.value })}>
+                <option value="">None: a top-level account</option>
+                {accounts.filter((a) => a.id !== existing?.id).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </Select>
+            </Field>
+            <Field label="Annual revenue (R)"><AmountInput value={f.annualRevenue} onChange={(v) => set({ annualRevenue: v })} /></Field>
+            <Field label="Employees"><Input type="number" min={0} value={f.employees} onChange={(e) => set({ employees: e.target.value })} /></Field>
+            <div />
             <Field label="Sector"><Select value={f.sector} onChange={(e) => set({ sector: e.target.value })}><option value="">—</option>{SECTORS.map((s) => <option key={s} value={s}>{sentence(s)}</option>)}</Select></Field>
             <Field label="Province"><Select value={f.province} onChange={(e) => set({ province: e.target.value })}><option value="">—</option>{PROVINCES.map((p) => <option key={p} value={p}>{p}</option>)}</Select></Field>
             <Field label="VAT number"><Input value={f.vatNumber} onChange={(e) => set({ vatNumber: e.target.value })} pattern="4\d{9}" /></Field>
@@ -351,6 +414,9 @@ function OppDetail({ id, me, accounts, onClose, onChanged }: { id: string | null
           {o.project && <p>Became project <Link className="font-medium text-brand hover:underline" to={`/projects/${o.project.id}`}>{o.project.code} · {o.project.name}</Link></p>}
           {(o.closeReason || o.competitor) && <Alert tone={o.stage === 'won' ? 'good' : 'info'}>{[o.closeReason, o.competitor && `Won by ${o.competitor}`].filter(Boolean).join(' · ')}</Alert>}
           {o.description && <p className="whitespace-pre-wrap text-ink-2">{o.description}</p>}
+          <div className="rounded-lg border border-line p-3">
+            <OppSalesPanel id={o.id} editable={(me.permissions?.includes('crm.edit') ?? false) && Boolean(open)} onChanged={() => { void load(); onChanged(); }} />
+          </div>
           {o.activities && o.activities.length > 0 && (
             <div>
               <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">Activity</h4>
@@ -358,7 +424,7 @@ function OppDetail({ id, me, accounts, onClose, onChanged }: { id: string | null
             </div>
           )}
           <OppDialog open={panel === 'edit'} existing={o} accounts={accounts} onClose={() => setPanel(null)} onSaved={update} />
-          <ActivityDialog open={panel === 'activity'} customerId={o.customerId} opportunityId={o.id} onClose={() => setPanel(null)} onSaved={() => { void load(); onChanged(); }} />
+          <ActivityForm open={panel === 'activity'} target={{ customerId: o.customerId, opportunityId: o.id }} onClose={() => setPanel(null)} onSaved={() => { void load(); onChanged(); }} />
           <FormPanel open={typeof panel === 'object' && panel !== null} title={typeof panel === 'object' && panel ? (panel.to === 'won' ? 'Tender won' : panel.to === 'lost' ? 'Tender lost' : 'Decline to bid') : ''}
             description={typeof panel === 'object' && panel?.to === 'won' ? 'Record the awarded value. If the tender was priced in Commercial Intake and its baseline is locked, the project links automatically.' : 'The reason helps the next bid. This cannot be changed afterwards.'}
             fields={{ awardedValue: o.estimatedValue ?? '', closeReason: '', competitor: '' }} onClose={() => setPanel(null)}
@@ -380,27 +446,7 @@ function OppDetail({ id, me, accounts, onClose, onChanged }: { id: string | null
   );
 }
 
-function ActivityDialog({ open, customerId, opportunityId, onClose, onSaved }: { open: boolean; customerId: string; opportunityId?: string; onClose: () => void; onSaved: () => void }) {
-  return (
-    <FormPanel open={open} title="Log activity" fields={{ kind: 'call', occurredOn: today(), summary: '', nextStep: '', followUpOn: '' }} onClose={onClose}
-      submit={(f) => api.crm.addActivity({ customerId, opportunityId: opportunityId ?? null, kind: f.kind as CrmActivity['kind'], occurredOn: f.occurredOn, summary: f.summary, nextStep: f.nextStep || null, followUpOn: f.followUpOn || null }).then(onSaved)}
-      render={(f, set) => (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Type"><Select value={f.kind} onChange={(e) => set({ kind: e.target.value })}>{['call', 'meeting', 'email', 'site_visit', 'note'].map((k) => <option key={k} value={k}>{sentence(k)}</option>)}</Select></Field>
-            <Field label="Date"><Input type="date" value={f.occurredOn} max={today()} onChange={(e) => set({ occurredOn: e.target.value })} required /></Field>
-          </div>
-          <Field label="What happened"><Textarea rows={3} value={f.summary} onChange={(e) => set({ summary: e.target.value })} required maxLength={4000} /></Field>
-          <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
-            <Field label="Next step"><Input value={f.nextStep} onChange={(e) => set({ nextStep: e.target.value })} maxLength={500} /></Field>
-            <Field label="Follow up by"><Input type="date" value={f.followUpOn} onChange={(e) => set({ followUpOn: e.target.value })} /></Field>
-          </div>
-        </>
-      )} />
-  );
-}
-
-function AccountDetail({ id, onClose, onChanged, onOpenOpp }: { id: string | null; onClose: () => void; onChanged: () => void; onOpenOpp: (id: string) => void }) {
+function AccountDetail({ id, accounts, onClose, onChanged, onOpenOpp, onOpenAccount }: { id: string | null; accounts: CrmAccount[]; onClose: () => void; onChanged: () => void; onOpenOpp: (id: string) => void; onOpenAccount: (id: string) => void }) {
   const [a, setA] = useState<CrmAccount>();
   const [panel, setPanel] = useState<null | 'edit' | 'contact' | 'activity'>(null);
   const action = useAction();
@@ -418,6 +464,24 @@ function AccountDetail({ id, onClose, onChanged, onOpenOpp }: { id: string | nul
             <Button size="sm" variant="secondary" icon={Phone} onClick={() => setPanel('activity')}>Log activity</Button>
           </div>
           {action.error && <Alert>{action.error}</Alert>}
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={a.accountType === 'customer' ? 'good' : a.accountType === 'prospect' ? 'brand' : 'neutral'}>{sentence(a.accountType ?? 'customer')}</Badge>
+            {a.parent && <span className="text-ink-2">Part of <button className="font-medium text-brand hover:underline" onClick={() => onOpenAccount(a.parent!.id)}>{a.parent.name}</button></span>}
+            {a.annualRevenue && <span className="text-ink-3">Revenue {zar(a.annualRevenue)}</span>}
+            {a.employees != null && <span className="text-ink-3">{plural(a.employees, 'employee')}</span>}
+          </div>
+          {a.children && a.children.length > 0 && (
+            <div>
+              <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">Group · open pipeline {zar(a.groupOpenValue ?? '0')}</h4>
+              {a.children.map((c) => (
+                <button key={c.id} onClick={() => onOpenAccount(c.id)} className="flex w-full items-center gap-2 py-0.5 text-left hover:text-brand">
+                  <span className="flex-1">{c.name}</span>
+                  <Badge>{sentence(c.accountType)}</Badge>
+                  <span className="num w-28 text-right">{zar(c.openValue)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div>
             <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">Contacts</h4>
             {contacts.length === 0 ? <p className="text-ink-3">None yet.</p> : contacts.map((c) => (
@@ -446,8 +510,8 @@ function AccountDetail({ id, onClose, onChanged, onOpenOpp }: { id: string | nul
             <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-3">Recent activity</h4>
             {a.activities?.length ? a.activities.slice(0, 10).map((x) => <p key={x.id} className="py-0.5"><span className="text-ink-3">{date(x.occurredOn)} · {sentence(x.kind)} ·</span> {x.summary}</p>) : <p className="text-ink-3">Nothing logged yet.</p>}
           </div>
-          <AccountDialog open={panel === 'edit'} existing={a} onClose={() => setPanel(null)} onSaved={update} />
-          <ActivityDialog open={panel === 'activity'} customerId={a.id} onClose={() => setPanel(null)} onSaved={() => { void load(); onChanged(); }} />
+          <AccountDialog open={panel === 'edit'} existing={a} accounts={accounts} onClose={() => setPanel(null)} onSaved={update} />
+          <ActivityForm open={panel === 'activity'} target={{ customerId: a.id }} onClose={() => setPanel(null)} onSaved={() => { void load(); onChanged(); }} />
           <FormPanel open={panel === 'contact'} title="Add contact" description="Business contact details. Tick the opt-out if they do not want marketing messages (POPIA)." fields={{ fullName: '', jobTitle: '', email: '', phone: '', isPrimary: '', marketingOptOut: '' }} onClose={() => setPanel(null)}
             submit={(f) => api.crm.addContact(a.id, { fullName: f.fullName, jobTitle: f.jobTitle || null, email: f.email || null, phone: f.phone || null, isPrimary: f.isPrimary === 'yes', marketingOptOut: f.marketingOptOut === 'yes' }).then(update)}
             render={(f, set) => (

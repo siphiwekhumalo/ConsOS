@@ -1,6 +1,9 @@
 import {
   Award,
   BarChart3,
+  Flame,
+  Megaphone,
+  Route,
   BookOpen,
   Bot,
   BriefcaseBusiness,
@@ -167,13 +170,19 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Commercial',
     items: [
       {
-        path: '/crm', label: 'CRM & Bids', icon: BriefcaseBusiness, module: 'mod_crm', moduleNo: 2, roles: COMMERCIAL, live: true, description: 'Clients, tender pipeline and follow-ups',
+        path: '/crm', label: 'CRM & Bids', icon: BriefcaseBusiness, module: 'mod_crm', moduleNo: 2, roles: COMMERCIAL, live: true, description: 'Leads, accounts, tender pipeline, campaigns and forecast',
         sections: [
           overview,
+          { id: 'leads', label: 'Leads', icon: Flame },
           { id: 'pipeline', label: 'Tender pipeline', icon: Target },
-          { id: 'clients', label: 'Clients', icon: Building2 },
+          { id: 'clients', label: 'Accounts', icon: Building2 },
+          { id: 'tasks', label: 'Tasks', icon: ListTodo },
+          { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
+          { id: 'forecast', label: 'Forecast', icon: ChartNoAxesCombined },
+          { id: 'reports', label: 'Sales reports', icon: BarChart3 },
           { id: 'activities', label: 'Activity log', icon: Phone },
           { id: 'closed', label: 'Won and lost', icon: Award },
+          { id: 'routing', label: 'Lead routing', icon: Route, permission: 'crm.edit' },
         ],
       },
       {
